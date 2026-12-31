@@ -27,7 +27,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 A shown page follows your theme, fits its height to its content and can be opened full screen, where you can zoom from 50% to 200%. The page reflows at each level.
 
 - Selecting text offers **Quote in message** and **Ask in side chat**.
-- A link asks before it opens, and so does `window.open` with a web address. Once a page has asked, only a new press in it brings the question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
+- A link asks before it opens, and so does `window.open` with a web address. A prompt stays as it is until you answer it. Once a page has asked, whether about a link or an image, only a new press in it brings a question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
 - A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. Nothing is sent.
 - Pressing an image opens it on its own. With several images on the page, buttons (and the arrow keys on web) go to the previous and next one. Images inside links and buttons are left out, and at most 100 are stepped through. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.

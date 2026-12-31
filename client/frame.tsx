@@ -11,8 +11,8 @@ import {
   clamp,
   createGalleryRequests,
   createImageAssembly,
-  createLinkGate,
   createPressGate,
+  createPromptGate,
   createTapGate,
   createThemeSync,
   placeNear,
@@ -260,12 +260,13 @@ export function PageFrame({
     createThemeSync(startCss, (next) => frame.current?.postMessage({ phr: "theme", css: next })),
   );
   const [tap] = useState(createTapGate);
-  const [links] = useState(createLinkGate);
+  const [prompts] = useState(createPromptGate);
   const [images] = useState(() =>
     createImageAssembly<{
       name: string;
       y?: number;
       pressed: boolean;
+      touched: boolean;
       index?: number;
       count?: number;
       turn?: number;
@@ -286,6 +287,7 @@ export function PageFrame({
   const styles = useMemo(() => frameStyles(theme), [theme]);
 
   function open(wanted: Extract<Request, { kind: "link" | "image" }>) {
+    prompts.accept();
     setRequest(undefined);
     if (wanted.kind === "image") onImage(wanted.image);
     else openExternalUrl(wanted.url).catch(() => setProblem("The link could not be opened."));
@@ -305,15 +307,24 @@ export function PageFrame({
     if (at) onImage({ src, name, gallery: place(at.index, at.count) }, true);
   }
 
+  /** Whether the page was just pressed. Good for one use. */
+  const touched = () =>
+    Platform.OS === "web" ? takeFramePress(wrapper.current) : tap.take(Date.now());
+
+  /** Puts up what the page asked for, unless a prompt is up or the page may not ask. */
+  function prompt(next: Request, pressed: boolean) {
+    if (prompts.allow(next.kind, pressed, Date.now())) setRequest(next);
+  }
+
   function showImage(received: ReturnType<typeof images.add>) {
     if (!received) return;
-    const { name, y, pressed, index, count, turn } = received.about;
+    const { name, y, pressed, touched, index, count, turn } = received.about;
     if (turn !== undefined) return moveImage(turn, received.src, name);
     requests.drop();
     const gallery = index !== undefined && count !== undefined && index < count;
     const image = { src: received.src, name, gallery: gallery ? place(index, count) : undefined };
     if (pressed) onImage(image);
-    else setRequest({ kind: "image", image, y });
+    else prompt({ kind: "image", image, y }, touched);
   }
 
   function onMessage(value: unknown) {
@@ -322,26 +333,21 @@ export function PageFrame({
     const spot = (y?: number) => (y === undefined ? undefined : y * zoom);
     if (message?.phr === "link") {
       // A page can ask for a link nobody pressed, so the user always sees where it goes.
-      const pressed = () =>
-        Platform.OS === "web" ? takeFramePress(wrapper.current) : tap.take(Date.now());
-      if (links.allow(pressed, Date.now())) setRequest({ kind: "link", url: message.data.url, y: spot(message.data.y) });
+      prompt({ kind: "link", url: message.data.url, y: spot(message.data.y) }, touched());
     } else if (message?.phr === "image") {
       const { src, length, name, y, index, count, turn } = message.data;
       // An image the viewer asked for needs no press.
       // Judged on the first piece, while the press is fresh.
       // Asked by the page alone, a viewer could be opened over the app again and again.
-      const pressed =
-        turn === undefined &&
-        (Platform.OS === "web"
-          ? pressGate(takeFramePress(wrapper.current), Date.now())
-          : tap.take(Date.now()));
-      showImage(images.start(src, length, { name, y: spot(y), pressed, index, count, turn }));
+      const press = turn === undefined && touched();
+      const pressed = Platform.OS === "web" ? pressGate(press, Date.now()) : press;
+      showImage(images.start(src, length, { name, y: spot(y), pressed, touched: press, index, count, turn }));
     } else if (message?.phr === "image-chunk") {
       showImage(images.add(message.data.chunk));
     } else if (message?.phr === "image-gone") {
       moveImage(message.data.turn, "", "");
     } else if (message?.phr === "image-failed") {
-      setRequest({ kind: "failed", large: message.data.large, y: spot(message.data.y) });
+      prompt({ kind: "failed", large: message.data.large, y: spot(message.data.y) }, touched());
     } else if (message?.phr === "escape") {
       onEscape?.();
     } else if (message?.phr === "selection") {
@@ -453,7 +459,7 @@ export function PageFrame({
               hitSlop={8}
               style={styles.button}
               onPress={() => {
-                if (request.kind === "link") links.cancel(Date.now());
+                prompts.cancel(Date.now());
                 setRequest(undefined);
               }}
             >

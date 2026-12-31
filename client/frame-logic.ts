@@ -19,24 +19,32 @@ export function createPressGate() {
 }
 
 /**
- * Whether a page's request for a link is shown. A script can ask at any time and as often as it
- * likes, so after the first one only a new press in the page brings the prompt up again. On the web
- * a page can fake that press for a few seconds after a real one, by taking the focus itself, so a
- * second Cancel soon after the first quiets it until that time has passed.
+ * Whether a page may bring up a prompt: a link, an image to open, or an image that cannot be opened.
+ * A link or image prompt stays as it was read until it is answered. A script can ask at any time and
+ * as often as it likes, so after the first prompt only a new press in the page brings one up again.
+ * On the web a page can fake that press for a few seconds after a real one, by taking the focus
+ * itself, so a second Cancel soon after the first quiets it until that time has passed.
  */
-export function createLinkGate() {
+export function createPromptGate() {
+  let showing: "link" | "image" | "failed" | undefined;
   let asked = false;
   let cancelled = Number.NEGATIVE_INFINITY;
   let quietUntil = Number.NEGATIVE_INFINITY;
   return {
-    allow(pressed: () => boolean, now: number) {
-      // Read every time, which on the web also takes the focus back from the page.
-      const fresh = pressed();
-      if (asked && (!fresh || now < quietUntil)) return false;
+    allow(kind: NonNullable<typeof showing>, pressed: boolean, now: number) {
+      if (showing === "link" || showing === "image") return false;
+      if (asked && (!pressed || now < quietUntil)) return false;
       asked = true;
+      showing = kind;
       return true;
     },
+    /** The user went where the prompt asked. */
+    accept() {
+      showing = undefined;
+    },
+    /** Cancel, or OK on a notice. */
     cancel(now: number) {
+      showing = undefined;
       if (now - cancelled < PRESS_COOLDOWN_MS) quietUntil = now + PRESS_COOLDOWN_MS;
       cancelled = now;
     },

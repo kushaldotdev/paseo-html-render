@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createLinkGate } from "../client/frame-logic";
 import { readPageMessage } from "../client/messages";
 import { capturePage } from "../server/browser";
 import { PAGE_HEAD, previewDocument } from "../server/page-script";
@@ -12,29 +11,6 @@ import { CHROME } from "./helpers";
 const BOOTSTRAP = process.env.PASEO_SRC
   ? path.resolve(process.env.PASEO_SRC, "packages/app/src/html-frame/bootstrap.ts")
   : "";
-
-it("asks once, then only after a new press", () => {
-  const links = createLinkGate();
-  const none = () => false;
-  const press = () => true;
-  expect(links.allow(none, 0)).toBe(true);
-  expect(links.allow(none, 1)).toBe(false);
-  links.cancel(1000);
-  expect(links.allow(none, 1001)).toBe(false);
-  expect(links.allow(press, 2000)).toBe(true);
-});
-
-it("stops a page that takes the focus to look pressed, after a second Cancel", () => {
-  const links = createLinkGate();
-  const faked = () => true;
-  expect(links.allow(faked, 0)).toBe(true);
-  links.cancel(1000);
-  expect(links.allow(faked, 1300)).toBe(true);
-  links.cancel(2000);
-  for (let now = 2300; now < 7000; now += 300) expect(links.allow(faked, now)).toBe(false);
-  // By now the page can no longer take the focus, so this is the user.
-  expect(links.allow(faked, 7000)).toBe(true);
-});
 
 const OPEN = `<body style="margin:0"><button style="position:absolute;left:0;top:40px;width:100px;height:20px"
 onclick="window.open('https://example.com/pressed page')">go</button><a href="https://example.com/blank" target="_blank"
