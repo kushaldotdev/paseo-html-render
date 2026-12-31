@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   clamp,
+  createImageAssembly,
   createPressGate,
   createTapGate,
   createThemeSync,
@@ -8,6 +9,7 @@ import {
   recallHeight,
   rememberHeight,
 } from "../client/frame-logic";
+import { IMAGE_CHUNK, MAX_IMAGE_SRC } from "../shared/image-transfer";
 
 it("lets one web press open one thing, then waits out the page's own activation", () => {
   const gate = createPressGate();
@@ -64,4 +66,24 @@ it("posts a theme that changed and changed back", () => {
   themes.loaded("dark");
   themes.loaded("light");
   expect(posted.slice(2)).toEqual(["dark", "dark"]);
+});
+
+it("drops an image sent in pieces that do not fit", () => {
+  const images = createImageAssembly<number>();
+  const full = "a".repeat(IMAGE_CHUNK);
+  expect(images.add(full)).toBeUndefined();
+  for (const [first, length] of [["a", 2], [full, MAX_IMAGE_SRC + 1], [full, 1]] as const) {
+    expect(images.start(first, length, 1)).toBeUndefined();
+    expect(images.add("a")).toBeUndefined();
+  }
+  // A short piece before the last one, then the right one: too late.
+  images.start(full, IMAGE_CHUNK * 2 + 1, 1);
+  expect(images.add("")).toBeUndefined();
+  expect(images.add(full)).toBeUndefined();
+  expect(images.add("a")).toBeUndefined();
+  // A new image replaces an unfinished one.
+  images.start(full, IMAGE_CHUNK * 2, 1);
+  images.start(full, IMAGE_CHUNK + 1, 2);
+  expect(images.add("b")).toEqual({ src: `${full}b`, about: 2 });
+  expect(images.add("b")).toBeUndefined();
 });

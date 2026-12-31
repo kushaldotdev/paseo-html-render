@@ -2,6 +2,7 @@
 // openImage.js, selection.js, scrollIntoView.js, escape.js and base.css (MIT). See
 // THIRD_PARTY_NOTICES.md.
 // It talks to client/page.tsx through `window.parent`, which Paseo provides on every platform.
+import { IMAGE_CHUNK, MAX_IMAGE_SRC } from "../shared/image-transfer";
 
 const BASE_CSS = `
 html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
@@ -44,7 +45,10 @@ window.addEventListener("click",function(event){
   setTimeout(function(){
     var after=image.getBoundingClientRect(),src=image.currentSrc||image.src;
     if(event.defaultPrevented||before.width!==after.width||before.height!==after.height||!src)return;
-    post("image",{src:src,name:image.alt||image.title||"",y:y});
+    var large=src.length>${MAX_IMAGE_SRC};
+    if(large||!/^(https:\/\/|data:image\/)/i.test(src)){post("image-failed",{large:large,y:y});return}
+    post("image",{src:src.slice(0,${IMAGE_CHUNK}),length:src.length,name:(image.alt||image.title||"").slice(0,200),y:y});
+    for(var at=${IMAGE_CHUNK};at<src.length;at+=${IMAGE_CHUNK})post("image-chunk",{chunk:src.slice(at,at+${IMAGE_CHUNK})});
   });
 });
 

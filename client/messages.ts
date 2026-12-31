@@ -14,10 +14,17 @@ const messageSchema = z.discriminatedUnion("phr", [
   z.object({
     phr: z.literal("image"),
     data: z.object({
+      /** The whole address, or its first piece when `length` says there is more. */
       src: z.string().regex(/^(?:https:\/\/|data:image\/)/i),
+      length: z.number().int().optional(),
       name: z.string().transform((name) => name.slice(0, 200)),
       y: z.number().optional(),
     }),
+  }),
+  z.object({ phr: z.literal("image-chunk"), data: z.object({ chunk: z.string() }) }),
+  z.object({
+    phr: z.literal("image-failed"),
+    data: z.object({ large: z.boolean(), y: z.number().optional() }),
   }),
   z.object({
     phr: z.literal("selection"),

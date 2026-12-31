@@ -6,7 +6,14 @@ import { type LayoutChangeEvent, Platform, Pressable, Text, View } from "react-n
 import { MAX_FIT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT } from "../shared/contract";
 import { imageDocument } from "../shared/image-document";
 import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
-import { clamp, createPressGate, createTapGate, createThemeSync, placeNear } from "./frame-logic";
+import {
+  clamp,
+  createImageAssembly,
+  createPressGate,
+  createTapGate,
+  createThemeSync,
+  placeNear,
+} from "./frame-logic";
 import { quote, readPageMessage } from "./messages";
 import { holdScrollPosition, takeFramePress } from "./web";
 
@@ -164,10 +171,11 @@ function QuoteButton({
   );
 }
 
-/** What a page asked to open and the user has not agreed to. */
+/** What a page asked to open and the user has not agreed to, or an image that cannot be opened. */
 type Request = { y?: number } & (
   | { kind: "link"; url: string }
   | { kind: "image"; image: PageImage }
+  | { kind: "failed"; large: boolean }
 );
 
 const pressGate = createPressGate();
@@ -213,6 +221,9 @@ export function PageFrame({
     createThemeSync(startCss, (next) => frame.current?.postMessage({ phr: "theme", css: next })),
   );
   const [tap] = useState(createTapGate);
+  const [images] = useState(() =>
+    createImageAssembly<{ name: string; y?: number; pressed: boolean }>(),
+  );
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [selection, setSelection] = useState<Selection>();
   const [request, setRequest] = useState<Request>();
@@ -226,10 +237,18 @@ export function PageFrame({
 
   const styles = useMemo(() => frameStyles(theme), [theme]);
 
-  function open(wanted: Request) {
+  function open(wanted: Extract<Request, { kind: "link" | "image" }>) {
     setRequest(undefined);
     if (wanted.kind === "image") onImage(wanted.image);
     else openExternalUrl(wanted.url).catch(() => setProblem("The link could not be opened."));
+  }
+
+  function showImage(received: ReturnType<typeof images.add>) {
+    if (!received) return;
+    const { name, y, pressed } = received.about;
+    const image = { src: received.src, name };
+    if (pressed) onImage(image);
+    else setRequest({ kind: "image", image, y });
   }
 
   function onMessage(value: unknown) {
@@ -238,14 +257,18 @@ export function PageFrame({
       // A page can ask for a link nobody pressed, so the user always sees where it goes.
       setRequest({ kind: "link", url: message.data.url, y: message.data.y });
     } else if (message?.phr === "image") {
-      const { y, ...image } = message.data;
+      const { src, length, name, y } = message.data;
+      // Judged on the first piece, while the press is fresh.
       // Asked by the page alone, a viewer could be opened over the app again and again.
       const pressed =
         Platform.OS === "web"
           ? pressGate(takeFramePress(wrapper.current), Date.now())
           : tap.take(Date.now());
-      if (pressed) onImage(image);
-      else setRequest({ kind: "image", image, y });
+      showImage(images.start(src, length, { name, y, pressed }));
+    } else if (message?.phr === "image-chunk") {
+      showImage(images.add(message.data.chunk));
+    } else if (message?.phr === "image-failed") {
+      setRequest({ kind: "failed", ...message.data });
     } else if (message?.phr === "escape") {
       onEscape?.();
     } else if (message?.phr === "selection") {
@@ -325,7 +348,13 @@ export function PageFrame({
           ]}
         >
           <Text numberOfLines={3} style={styles.muted}>
-            {request.kind === "link" ? request.url : `Open image ${request.image.name}`}
+            {request.kind === "link"
+              ? request.url
+              : request.kind === "image"
+                ? `Open image ${request.image.name}`
+                : request.large
+                  ? "This image is too large to open."
+                  : "This image cannot be opened."}
           </Text>
           <View style={[styles.row, { justifyContent: "flex-end" }]}>
             <Pressable
@@ -334,16 +363,20 @@ export function PageFrame({
               style={styles.button}
               onPress={() => setRequest(undefined)}
             >
-              <Text style={styles.muted}>Cancel</Text>
+              <Text style={styles.muted}>{request.kind === "failed" ? "OK" : "Cancel"}</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole={request.kind === "link" ? "link" : "button"}
-              hitSlop={8}
-              style={styles.button}
-              onPress={() => open(request)}
-            >
-              <Text style={styles.text}>{request.kind === "link" ? "Open link" : "Open image"}</Text>
-            </Pressable>
+            {request.kind !== "failed" ? (
+              <Pressable
+                accessibilityRole={request.kind === "link" ? "link" : "button"}
+                hitSlop={8}
+                style={styles.button}
+                onPress={() => open(request)}
+              >
+                <Text style={styles.text}>
+                  {request.kind === "link" ? "Open link" : "Open image"}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}

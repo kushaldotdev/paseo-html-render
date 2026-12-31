@@ -28,7 +28,7 @@ A shown page follows your theme, fits its height to its content and can be opene
 
 - Selecting text offers **Quote in message**.
 - A link asks before it opens.
-- Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first.
+- Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
 
 The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshot saved as a PNG file for the agent to open.

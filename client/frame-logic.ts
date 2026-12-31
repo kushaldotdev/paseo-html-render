@@ -1,4 +1,5 @@
 // The frame's decisions, kept apart from React so they can be tested.
+import { IMAGE_CHUNK, MAX_IMAGE_SRC } from "../shared/image-transfer";
 
 /** A page's script can take focus for this long after a real press, so one press opens one image. */
 const PRESS_COOLDOWN_MS = 5_000;
@@ -35,6 +36,39 @@ export function createTapGate() {
       const fresh = now - tapped <= TAP_AGE_MS;
       tapped = Number.NEGATIVE_INFINITY;
       return fresh;
+    },
+  };
+}
+
+/**
+ * Puts together an image address sent in pieces, one image at a time. Every piece but the last must
+ * be full, which bounds their number; anything else drops the image. `about` is kept from the first.
+ */
+export function createImageAssembly<T>() {
+  let pending: { parts: string[]; received: number; length: number; about: T } | undefined;
+  function add(piece: string): { src: string; about: T } | undefined {
+    if (!pending) return undefined;
+    if (piece.length !== Math.min(IMAGE_CHUNK, pending.length - pending.received)) {
+      pending = undefined;
+      return undefined;
+    }
+    pending.parts.push(piece);
+    pending.received += piece.length;
+    if (pending.received < pending.length) return undefined;
+    const done = { src: pending.parts.join(""), about: pending.about };
+    pending = undefined;
+    return done;
+  }
+  return {
+    add,
+    start(first: string, length: number | undefined, about: T) {
+      pending = undefined;
+      // A short address comes whole.
+      if (length === undefined || length === first.length) return { src: first, about };
+      if (length > first.length && length <= MAX_IMAGE_SRC) {
+        pending = { parts: [], received: 0, length, about };
+      }
+      return add(first);
     },
   };
 }

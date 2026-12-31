@@ -60,6 +60,7 @@ export const RENDER_DESCRIPTION = [
   `The frame is as wide as a reply (${COLUMN_WIDTH}px desktop, about 360px phones), on the chat background, and fits its height to the content.`,
   "Leave html, body and the outer element without background, card, border, banner title or side padding.",
   "Use fluid widths, wrap wide tables in overflow-x:auto, and give charts fixed pixel heights.",
+  "Charts sized by script must redraw on resize.",
   "Use these CSS variables, not fixed colors, so the page follows the user's theme:",
   "--background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background",
   "(most have a -foreground; accent, destructive, warning, success and info also have a -surface),",
