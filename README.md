@@ -26,7 +26,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 
 A shown page follows your theme, fits its height to its content and can be opened full screen.
 
-- Selecting text offers **Quote in message**.
+- Selecting text offers **Quote in message** and **Ask in side chat**.
 - A link asks before it opens.
 - Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
@@ -56,6 +56,17 @@ Known limits:
 - Chrome can run a shown page before it has a layout, so every width reads 0. Such a page gets one `resize` once it has loaded and has a width. A script that sizes a drawing from a width only once, with no `resize` listener or `ResizeObserver`, can still come up empty.
 - Viewport units set from a script are not rejected.
 - Local image paths without quotes, as in `<img src=/path.png>`, are not copied into the page. Unquoted `url(...)` in CSS is.
+
+## Side chat
+
+**Ask in side chat** asks about selected text without adding to the chat you are in. A box shows the quote and takes your question. Nothing is created until you press Send (or Enter).
+
+Sending starts a new agent and opens it. It gets the quote, your question and a text copy of the conversation so far: your messages, the agent's replies and a short note of its tool calls. Paseo caps the copy at about 100,000 characters and leaves out the oldest part of a longer chat.
+
+- That copy goes to the provider as part of a new chat, and uses your tokens or plan like any other.
+- The new agent has the same provider, model, thinking option, permission mode, folder and workspace. It works in the same files, and can change them if its mode allows. A system prompt, extra MCP servers or a tool policy that was set when the original agent was created are not carried over.
+- It is not a child of the original, which keeps running untouched. It is an ordinary agent that stays until you archive it.
+- If the connection drops while it is being created, look in the agent list before sending again, or you may get two.
 
 ## Settings
 
@@ -104,7 +115,7 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Iframes inside a page | Not supported: blocked |
 | Open images | Different: one image at a time, no gallery |
 | App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
-| Ask in side chat | Not supported |
+| Ask in side chat | Different: a new agent with a text copy of the conversation, not a fork of the provider's session, opened in its own tab. You type the question before it is created; T3 forks first and leaves the quote as a draft. |
 | Find in chat includes page text | Not supported |
 | Installs Chrome for previews | Not supported: install it yourself |
 
@@ -115,6 +126,7 @@ Paseo's experimental GPUI desktop app cannot show HTML frames. It shows a line s
 - **Storage.** Each shown page, with its embedded images, is saved on the host in the plugin's data directory (`plugin-data/paseo-html-render` in the Paseo home directory). The plugin never deletes these pages, and Paseo keeps the directory when a plugin is removed. Delete it yourself if you need to. For providers without MCP, the last five preview screenshots of each agent are kept there too.
 - **What a page can send.** A page can load files from the HTTPS sites its code names, and can send them anything it shows, both during preview (from the host) and when shown (from your device). Turn off **Load files from other sites** to stop that loading.
 - **What that setting does not cover.** A shown page can still send data out by navigating its own frame or through WebRTC, even with the setting off. Paseo's frame cannot stop either. Do not treat a shown page as unable to reach the network. The preview is stricter: it refuses navigation, removes WebRTC from the page and connects only to the allowed sites.
+- **Side chats.** **Ask in side chat** sends the selected text, your question and up to about 100,000 characters of the conversation to your provider as a new chat, and only when you press Send. A page chooses what a selection says, so the box shows all of the quote first.
 - **Previews and local networks.** The preview browser connects through a proxy that refuses loopback, private and other local addresses, including the networks the host is on, so a previewed page cannot read services there. A shown page runs on your device with the limits of Paseo's HTML frame, not this proxy.
 - **Files the tools read.** A page file must be an `.html` or `.htm` file that starts with `<!doctype html>` or `<html>`. Images are checked by their content, not their name. The tools are not limited to the agent's folder.
 - **Permissions.** `html_preview` runs without a prompt only when the files it reads are in the agent's folder or the system temp folder, and the page names no other site (or loading from other sites is off). `html_render` always goes through your provider's normal permission prompt. Codex and OpenCode send permission requests without the arguments, so the plugin cannot skip their prompts for either tool. Neither tool is declared read-only. What was seen:
@@ -131,6 +143,7 @@ Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window an
 - **Pi.** Preview worked, but it needed one nudge to show the page.
 - **Pages.** They stay after a reload (0 blank in 20 reloads). Controls, theme changes, full screen, images, links and quoting work.
 - **Edge cases.** Settings, bad paths, a missing page, script errors, a bad browser path, child and background agents, cancelling, and disabling the plugin during a preview.
+- **Side chat.** Claude (Haiku 5.5) in the web app, at 1280 px and 390 px, in light and dark, from the chat and from full screen. The new chat answered from the earlier conversation, with the same model, thinking option, mode and workspace, while the original kept running. Not tried with other providers.
 - **Automated tests.** See [Development](#development).
 
 Not tested: any iOS or Android device (including the **Open full screen to see the rest** control), the desktop app, macOS, Windows and OpenCode.

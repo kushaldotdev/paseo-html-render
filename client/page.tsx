@@ -17,6 +17,7 @@ import { getPageRpc, type PageItem } from "../shared/contract";
 import { ImageFrame, PageFrame, type PageImage } from "./frame";
 import { recallHeight, rememberHeight } from "./frame-logic";
 import { startingHeight } from "./messages";
+import { useSideChat } from "./side-chat-view";
 
 function FullScreen({
   title,
@@ -72,7 +73,8 @@ function FullScreen({
   );
 }
 
-export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemProps<PageItem>) {
+export function HtmlPage(props: PluginTimelineItemProps<PageItem>) {
+  const { item, agentId, theme, layout } = props;
   const { pageId, title } = item.data;
   const getPage = useRpc(getPageRpc);
   const page = useQuery({
@@ -84,6 +86,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [image, setImage] = useState<PageImage>();
+  const sideChat = useSideChat(pageId, props);
   const height = recallHeight(pageId, width) ?? startingHeight(item.data, width);
   const muted = { color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
 
@@ -111,6 +114,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
         theme={theme}
         height={height}
         onImage={setImage}
+        onAsk={sideChat.ask}
         onExpand={() => setExpanded(true)}
         onHeight={(measured) => rememberHeight(pageId, width, measured)}
       />
@@ -174,12 +178,14 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
             onImage={setImage}
             onEscape={collapse}
             onQuoted={collapse}
+            onAsk={sideChat.ask}
           />
           {viewer}
         </FullScreen>
       ) : (
         viewer
       )}
+      {sideChat.box}
     </View>
   );
 }

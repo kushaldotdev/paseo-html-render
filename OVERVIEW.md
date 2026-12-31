@@ -2,7 +2,7 @@ Agents show live, interactive HTML pages inline in the chat, such as charts, dia
 
 ## How it works
 
-Agents get two tools. `html_preview` renders a page in a headless browser on the host and returns the result to the agent; you can see the screenshot in the tool call's details. `html_render` shows the page in the chat. When the turn ends, the page sits below the reply. It follows your theme, fits its content, can be opened full screen, and lets you quote selected text into your next message.
+Agents get two tools. `html_preview` renders a page in a headless browser on the host and returns the result to the agent; you can see the screenshot in the tool call's details. `html_render` shows the page in the chat. When the turn ends, the page sits below the reply. It follows your theme, fits its content, can be opened full screen, and lets you quote selected text into your next message, or ask about it in a side chat.
 
 ## Setup
 
@@ -26,6 +26,7 @@ Agents get two tools. `html_preview` renders a page in a headless browser on the
 - The preview browser cannot reach the host or local networks.
 - `html_preview` runs without a permission prompt only when the files it reads are in the agent's folder or the system temp folder, and the page names no other site (or loading from other sites is off). `html_render` always goes through the provider's normal prompt. For Codex and OpenCode the plugin cannot skip prompts.
 - An agent's address for the local server stays valid after the agent is archived.
+- **Ask in side chat** starts a new agent only when you press Send. It sends the selected text, your question and a text copy of the conversation, at most about 100,000 characters, to your provider as a new chat.
 - Agents reach the tools through a server that listens only on the host's loopback address.
 
 ## Limits

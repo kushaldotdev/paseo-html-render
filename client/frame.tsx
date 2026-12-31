@@ -133,8 +133,10 @@ function QuoteButton({
   frame,
   theme,
   styles,
+  onAsk,
   onDone,
 }: {
+  onAsk?(selection: Selection): void;
   agentId: string;
   selection: Selection;
   frame: { width: number; height: number };
@@ -143,31 +145,55 @@ function QuoteButton({
   onDone(): void;
 }) {
   const [composer] = useComposers({ agentId });
-  const [size, setSize] = useState({ width: 160, height: MENU_HEIGHT });
-  if (!composer) return null;
+  // Starting as wide as the frame puts it at the left edge, where its own width can be measured.
+  const [size, setSize] = useState({ width: frame.width, height: MENU_HEIGHT });
+  if (!composer && !onAsk) return null;
+  const action = [styles.row, styles.button];
   return (
-    <Pressable
-      accessibilityRole="button"
+    <View
       onLayout={(event) => setSize(event.nativeEvent.layout)}
       style={[
         styles.floating,
         styles.row,
         {
+          flexWrap: "wrap",
+          maxWidth: frame.width - 8,
+          paddingHorizontal: 4,
           top: placeNear(selection.top, selection.bottom, size.height, frame.height),
           left: clamp(selection.left, size.width, frame.width),
         },
       ]}
-      onPress={() => {
-        composer.insertText(quote(selection.text, selection.truncated));
-        onDone();
-        composer.focus().catch(() => {});
-      }}
     >
-      <Icon name="Quote" size={14} color={theme.colors.foregroundMuted} />
-      <Text style={styles.text}>
-        {selection.truncated ? "Quote first 8000 characters" : "Quote in message"}
-      </Text>
-    </Pressable>
+      {composer ? (
+        <Pressable
+          accessibilityRole="button"
+          style={action}
+          onPress={() => {
+            composer.insertText(quote(selection.text, selection.truncated));
+            onDone();
+            composer.focus().catch(() => {});
+          }}
+        >
+          <Icon name="Quote" size={14} color={theme.colors.foregroundMuted} />
+          <Text style={styles.text}>
+            {selection.truncated ? "Quote first 8000 characters" : "Quote in message"}
+          </Text>
+        </Pressable>
+      ) : null}
+      {onAsk ? (
+        <Pressable
+          accessibilityRole="button"
+          style={action}
+          onPress={() => {
+            onDone();
+            onAsk(selection);
+          }}
+        >
+          <Icon name="MessagesSquare" size={14} color={theme.colors.foregroundMuted} />
+          <Text style={styles.text}>Ask in side chat</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -190,6 +216,7 @@ export function PageFrame({
   onImage,
   onEscape,
   onQuoted,
+  onAsk,
   onExpand,
   onHeight,
 }: {
@@ -203,6 +230,8 @@ export function PageFrame({
   onImage(image: PageImage): void;
   onEscape?(): void;
   onQuoted?(): void;
+  /** Asks about selected text in a new chat. Left out where that cannot be done. */
+  onAsk?(selection: { text: string; truncated?: boolean }): void;
   /** Opens the page full screen. */
   onExpand?(): void;
   onHeight?(height: number): void;
@@ -327,6 +356,7 @@ export function PageFrame({
           frame={size}
           theme={theme}
           styles={styles}
+          onAsk={onAsk}
           onDone={() => {
             setSelection(undefined);
             onQuoted?.();
