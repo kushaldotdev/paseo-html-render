@@ -1,7 +1,8 @@
 {
   "id": "paseo-html-render",
   "name": "HTML pages",
-  "description": "Agents show live, interactive HTML pages inline in the chat, and check them first.",
+  "description": "Live, interactive HTML pages in your chat, inspired by T3 Code: charts, diagrams and mockups the agent can check before you see them.",
+  "icon": "assets/icon.png",
   "media": ["assets/screenshot-wide.png", "assets/screenshot-phone.png"],
   "requirements": {
     "paseo": ">=0.23.0",

@@ -1,6 +1,17 @@
+<img src="assets/icon.png" alt="" width="96">
+
 # HTML pages for Paseo
 
-A [Paseo](https://paseo.sh) plugin that lets agents show live, interactive HTML pages (charts, diagrams, mockups, comparisons) inline in the chat. An agent can check a screenshot of its page and fix it before showing it. Modelled on the HTML pages in [T3 Code](https://github.com/pingdotgg/t3code).
+If you like how [T3 Code](https://github.com/pingdotgg/t3code) shows HTML pages in the chat, this plugin brings that core experience to [Paseo](https://paseo.sh). When a visual explains an answer better than text, the agent builds a live page (a chart, diagram, mockup or comparison) and shows it in the conversation.
+
+What you get, as in T3 Code:
+
+- The agent previews its page, sees a screenshot and any errors, and can fix them first.
+- Live, interactive pages inline in the chat, fitted to their content and following your app theme.
+- Full screen with zoom, and previous and next for a page's images.
+- Select text to quote it in your message, or to ask about it in a side chat.
+
+Some things differ and a few are missing, mostly because of what Paseo allows plugins to do. See [Compared with T3 Code](#compared-with-t3-code). Inspired by T3 Code, with parts adapted from its MIT-licensed source. Not affiliated with or endorsed by T3 Code.
 
 ![A chart page shown in a chat in a wide window](assets/screenshot-wide.png)
 
@@ -121,6 +132,8 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Find in chat includes page text | Not supported |
 | Installs Chrome for previews | Not supported: install it yourself |
 
+T3 Code also opens links without asking and lets a page load from any site. Here a link always asks first, and a page loads only from the HTTPS sites it names.
+
 Paseo's experimental GPUI desktop app cannot show HTML frames. It shows a line saying they are not available in place of the page ([getpaseo/paseo#15438](https://github.com/getpaseo/paseo/issues/15438), open when checked).
 
 ## Privacy and security
@@ -143,8 +156,9 @@ Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window an
 - **Claude (Sonnet 5.6).** It previewed a page with a script error, read the error and the screenshot, fixed it, previewed again and showed it. Asked only to explain monthly revenue and cost figures, it chose to show a chart page by itself in 2 of 2 runs. A one-line question got no page.
 - **Codex (gpt-6-luna).** Preview, screenshot and render work.
 - **Pi.** Preview worked, but it needed one nudge to show the page.
-- **Pages.** They stay after a reload (0 blank in 20 reloads). Controls, theme changes, full screen, images, links and quoting work.
+- **Pages.** They stay after a reload. A chart that some reloads left blank in 0.1.0 (56 of 90) was drawn in all 100 reloads since the fix. Controls, theme changes, full screen, images, links and quoting work.
 - **Edge cases.** Settings, bad paths, a missing page, script errors, a bad browser path, child and background agents, cancelling, and disabling the plugin during a preview.
+- **Zoom, forms, `window.open` and the image gallery.** At 1280 px and 390 px, in light and dark.
 - **Side chat.** Claude (Haiku 5.5) in the web app, at 1280 px and 390 px, in light and dark, from the chat and from full screen. The new chat answered from the earlier conversation, with the same model, thinking option, mode and workspace, while the original kept running. Not tried with other providers.
 - **Automated tests.** See [Development](#development).
 

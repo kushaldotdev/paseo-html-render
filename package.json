@@ -1,8 +1,8 @@
 {
   "name": "paseo-html-render",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Paseo plugin: agents show live, interactive HTML pages inline in the chat, and check them first.",
+  "description": "Live, interactive HTML pages in your chat, inspired by T3 Code: charts, diagrams and mockups the agent can check before you see them.",
   "keywords": [
     "paseo",
     "paseo-plugin",

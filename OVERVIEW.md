@@ -1,4 +1,20 @@
-Agents show live, interactive HTML pages inline in the chat, such as charts, diagrams, interface mockups and visual comparisons. Before showing a page, an agent can check a screenshot of it, its height and its console output, and fix what is wrong.
+If you like how T3 Code shows HTML pages in the chat, this plugin brings that core experience to Paseo. When a visual explains an answer better than text, the agent builds a live page, such as a chart, diagram, mockup or comparison, and shows it in the conversation.
+
+What you get, as in T3 Code:
+
+- The agent previews its page, sees a screenshot and any errors, and can fix them first.
+- Live, interactive pages inline in the chat, fitted to their content and following your app theme.
+- Full screen with zoom, and previous and next for a page's images.
+- Select text to quote it in your message, or to ask about it in a side chat.
+
+What differs from T3 Code:
+
+- Links and pages opened by a script always ask first, and a page loads only from the HTTPS sites it names.
+- Forms run the page's own script but cannot send anything to a site.
+- A quote is plain text, with no link back to the page. A side chat is a new agent with a text copy of the conversation.
+- Not available: Paseo's keyboard shortcuts while a page has focus, finding text inside pages with find in chat, other websites embedded in a page, and installing a browser for you.
+
+Inspired by T3 Code, with parts adapted from its MIT-licensed source. Not affiliated with or endorsed by T3 Code.
 
 ## How it works
 
