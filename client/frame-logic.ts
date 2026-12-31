@@ -18,6 +18,31 @@ export function createPressGate() {
   };
 }
 
+/**
+ * Whether a page's request for a link is shown. A script can ask at any time and as often as it
+ * likes, so after the first one only a new press in the page brings the prompt up again. On the web
+ * a page can fake that press for a few seconds after a real one, by taking the focus itself, so a
+ * second Cancel soon after the first quiets it until that time has passed.
+ */
+export function createLinkGate() {
+  let asked = false;
+  let cancelled = Number.NEGATIVE_INFINITY;
+  let quietUntil = Number.NEGATIVE_INFINITY;
+  return {
+    allow(pressed: () => boolean, now: number) {
+      // Read every time, which on the web also takes the focus back from the page.
+      const fresh = pressed();
+      if (asked && (!fresh || now < quietUntil)) return false;
+      asked = true;
+      return true;
+    },
+    cancel(now: number) {
+      if (now - cancelled < PRESS_COOLDOWN_MS) quietUntil = now + PRESS_COOLDOWN_MS;
+      cancelled = now;
+    },
+  };
+}
+
 /** Phones: a tap the app itself saw on the frame, good for one use. A scroll is not a tap. */
 export function createTapGate() {
   let start: { x: number; y: number; at: number } | undefined;

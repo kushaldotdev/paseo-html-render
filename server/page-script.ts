@@ -52,6 +52,19 @@ window.addEventListener("click",function(event){
   });
 });
 
+// The frame allows no popups. A web address opened by script asks the user, as a link does. A page
+// shown to nobody, as in the preview, is its own parent and posts nothing.
+var pressY=0;
+window.addEventListener("click",function(event){
+  var target=event.composedPath()[0];
+  if(event.isTrusted)pressY=event.clientY||(target.getBoundingClientRect?target.getBoundingClientRect().bottom:0);
+},true);
+window.open=function(url){
+  var href=String(url==null?"":url).trim();
+  if(window.parent!==window&&/^https?:\/\//i.test(href))try{post("link",{url:new URL(href).href,y:pressY})}catch(e){}
+  return null;
+};
+
 // The frame's sandbox drops a form's submission before "submit" fires, so the page's own handlers
 // would never run. This fires the event for them; nothing is sent. Where an engine does submit, as
 // the phone apps' web views may, its own "submit" or "invalid" arrives first and this stands down.

@@ -27,7 +27,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 A shown page follows your theme, fits its height to its content and can be opened full screen, where you can zoom from 50% to 200%. The page reflows at each level.
 
 - Selecting text offers **Quote in message**.
-- A link asks before it opens.
+- A link asks before it opens, and so does `window.open` with a web address. Once a page has asked, only a new press in it brings the question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
 - A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. Nothing is sent.
 - Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
@@ -102,7 +102,7 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Remote files | Different: T3 loads remote URLs as they are. Here only HTTPS sites the page names, and you can block them. |
 | Plain `http` files | Not supported |
 | Forms | Different: submit handlers run, but nothing is sent |
-| Popups and downloads | Not supported. T3's web chat has no downloads either. |
+| Popups and downloads | Different: `window.open` with a web address asks first. Other popups and downloads are not supported; T3's web chat has no downloads either. |
 | Iframes inside a page | Different: iframes to other sites are blocked, while `srcdoc` iframes run on web |
 | Open images | Different: one image at a time, no gallery |
 | App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
@@ -147,7 +147,7 @@ paseo plugin install /absolute/path/to/paseo-html-render
 paseo plugin reload paseo-html-render   # after editing
 ```
 
-Browser tests are skipped when no Chrome or Chromium is found. Nine tests run the pages inside Paseo's frame script and are skipped unless `PASEO_SRC` points to a Paseo checkout:
+Browser tests are skipped when no Chrome or Chromium is found. Ten tests run the pages inside Paseo's frame script and are skipped unless `PASEO_SRC` points to a Paseo checkout:
 
 ```bash
 PASEO_SRC=/path/to/paseo npm test

@@ -10,6 +10,7 @@ import {
   atZoom,
   clamp,
   createImageAssembly,
+  createLinkGate,
   createPressGate,
   createTapGate,
   createThemeSync,
@@ -225,6 +226,7 @@ export function PageFrame({
     createThemeSync(startCss, (next) => frame.current?.postMessage({ phr: "theme", css: next })),
   );
   const [tap] = useState(createTapGate);
+  const [links] = useState(createLinkGate);
   const [images] = useState(() =>
     createImageAssembly<{ name: string; y?: number; pressed: boolean }>(),
   );
@@ -261,7 +263,9 @@ export function PageFrame({
     const spot = (y?: number) => (y === undefined ? undefined : y * zoom);
     if (message?.phr === "link") {
       // A page can ask for a link nobody pressed, so the user always sees where it goes.
-      setRequest({ kind: "link", url: message.data.url, y: spot(message.data.y) });
+      const pressed = () =>
+        Platform.OS === "web" ? takeFramePress(wrapper.current) : tap.take(Date.now());
+      if (links.allow(pressed, Date.now())) setRequest({ kind: "link", url: message.data.url, y: spot(message.data.y) });
     } else if (message?.phr === "image") {
       const { src, length, name, y } = message.data;
       // Judged on the first piece, while the press is fresh.
@@ -384,7 +388,10 @@ export function PageFrame({
               accessibilityRole="button"
               hitSlop={8}
               style={styles.button}
-              onPress={() => setRequest(undefined)}
+              onPress={() => {
+                if (request.kind === "link") links.cancel(Date.now());
+                setRequest(undefined);
+              }}
             >
               <Text style={styles.muted}>{request.kind === "failed" ? "OK" : "Cancel"}</Text>
             </Pressable>
