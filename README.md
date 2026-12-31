@@ -29,7 +29,7 @@ A shown page follows your theme, fits its height to its content and can be opene
 - Selecting text offers **Quote in message**.
 - A link asks before it opens, and so does `window.open` with a web address. Once a page has asked, only a new press in it brings the question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
 - A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. Nothing is sent.
-- Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
+- Pressing an image opens it on its own. With several images on the page, buttons (and the arrow keys on web) go to the previous and next one. Images inside links and buttons are left out, and at most 100 are stepped through. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
 
 The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshot saved as a PNG file for the agent to open.
@@ -104,7 +104,7 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Forms | Different: submit handlers run, but nothing is sent |
 | Popups and downloads | Different: `window.open` with a web address asks first. Other popups and downloads are not supported; T3's web chat has no downloads either. |
 | Iframes inside a page | Different: iframes to other sites are blocked, while `srcdoc` iframes run on web |
-| Open images | Different: one image at a time, no gallery |
+| Open images | Supported, with previous and next |
 | App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
 | Ask in side chat | Not supported |
 | Find in chat includes page text | Not supported |

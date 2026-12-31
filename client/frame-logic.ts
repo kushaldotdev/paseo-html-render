@@ -43,6 +43,32 @@ export function createLinkGate() {
   };
 }
 
+/**
+ * Matches the image a page sends to the one the app last asked for, so that a page cannot change
+ * what is on screen unasked, and a late answer changes nothing.
+ */
+export function createGalleryRequests() {
+  let turn = 0;
+  let waiting: { turn: number; index: number; count: number } | undefined;
+  return {
+    ask(index: number, count: number) {
+      waiting = { turn: ++turn, index, count };
+      return turn;
+    },
+    /** The place asked for, if `answered` is the request still open. */
+    take(answered: number) {
+      if (waiting?.turn !== answered) return undefined;
+      const { index, count } = waiting;
+      waiting = undefined;
+      return { index, count };
+    },
+    /** A newly pressed image replaces whatever was asked for. */
+    drop() {
+      waiting = undefined;
+    },
+  };
+}
+
 /** Phones: a tap the app itself saw on the frame, good for one use. A scroll is not a tap. */
 export function createTapGate() {
   let start: { x: number; y: number; at: number } | undefined;

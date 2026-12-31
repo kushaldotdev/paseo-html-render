@@ -3,5 +3,7 @@
 
 /** Characters per message: under the limit even if JSON has to escape every one. */
 export const IMAGE_CHUNK = 512 * 1024;
+/** How many of a page's images the viewer steps through. */
+export const MAX_GALLERY = 100;
 /** Longer addresses are refused. More than a page of 10 MiB can hold. */
 export const MAX_IMAGE_SRC = 16 * 1024 * 1024;

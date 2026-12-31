@@ -9,6 +9,7 @@ import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
 import {
   atZoom,
   clamp,
+  createGalleryRequests,
   createImageAssembly,
   createLinkGate,
   createPressGate,
@@ -17,7 +18,7 @@ import {
   placeNear,
 } from "./frame-logic";
 import { quote, readPageMessage } from "./messages";
-import { holdScrollPosition, takeFramePress } from "./web";
+import { holdScrollPosition, onArrowKeys, takeFramePress } from "./web";
 
 export interface LoadedPage {
   html: string;
@@ -26,8 +27,11 @@ export interface LoadedPage {
 }
 
 export interface PageImage {
+  /** Empty when the image is no longer on the page. */
   src: string;
   name: string;
+  /** Its place among the page's images, when there are others to show. */
+  gallery?: { index: number; count: number; show(index: number): void };
 }
 
 export function viewerTheme(theme: PluginTheme) {
@@ -205,7 +209,8 @@ export function PageFrame({
   fill?: boolean;
   /** How much a filling page is enlarged. It is laid out that much narrower, so it reflows. */
   zoom?: number;
-  onImage(image: PageImage): void;
+  /** `moved` marks an image asked for from the viewer, to show only if that is still open. */
+  onImage(image: PageImage, moved?: boolean): void;
   onEscape?(): void;
   onQuoted?(): void;
   /** Opens the page full screen. */
@@ -228,8 +233,16 @@ export function PageFrame({
   const [tap] = useState(createTapGate);
   const [links] = useState(createLinkGate);
   const [images] = useState(() =>
-    createImageAssembly<{ name: string; y?: number; pressed: boolean }>(),
+    createImageAssembly<{
+      name: string;
+      y?: number;
+      pressed: boolean;
+      index?: number;
+      count?: number;
+      turn?: number;
+    }>(),
   );
+  const [requests] = useState(createGalleryRequests);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [selection, setSelection] = useState<Selection>();
   const [request, setRequest] = useState<Request>();
@@ -249,10 +262,27 @@ export function PageFrame({
     else openExternalUrl(wanted.url).catch(() => setProblem("The link could not be opened."));
   }
 
+  function place(index: number, count: number): PageImage["gallery"] {
+    const show = (next: number) => {
+      const turn = requests.ask(next, count);
+      frame.current?.postMessage({ phr: "image-get", index: next, turn });
+    };
+    return { index, count, show };
+  }
+
+  /** An image the viewer asked for, or the answer that it has gone. */
+  function moveImage(turn: number, src: string, name: string) {
+    const at = requests.take(turn);
+    if (at) onImage({ src, name, gallery: place(at.index, at.count) }, true);
+  }
+
   function showImage(received: ReturnType<typeof images.add>) {
     if (!received) return;
-    const { name, y, pressed } = received.about;
-    const image = { src: received.src, name };
+    const { name, y, pressed, index, count, turn } = received.about;
+    if (turn !== undefined) return moveImage(turn, received.src, name);
+    requests.drop();
+    const gallery = index !== undefined && count !== undefined && index < count;
+    const image = { src: received.src, name, gallery: gallery ? place(index, count) : undefined };
     if (pressed) onImage(image);
     else setRequest({ kind: "image", image, y });
   }
@@ -267,16 +297,20 @@ export function PageFrame({
         Platform.OS === "web" ? takeFramePress(wrapper.current) : tap.take(Date.now());
       if (links.allow(pressed, Date.now())) setRequest({ kind: "link", url: message.data.url, y: spot(message.data.y) });
     } else if (message?.phr === "image") {
-      const { src, length, name, y } = message.data;
+      const { src, length, name, y, index, count, turn } = message.data;
+      // An image the viewer asked for needs no press.
       // Judged on the first piece, while the press is fresh.
       // Asked by the page alone, a viewer could be opened over the app again and again.
       const pressed =
-        Platform.OS === "web"
+        turn === undefined &&
+        (Platform.OS === "web"
           ? pressGate(takeFramePress(wrapper.current), Date.now())
-          : tap.take(Date.now());
-      showImage(images.start(src, length, { name, y: spot(y), pressed }));
+          : tap.take(Date.now()));
+      showImage(images.start(src, length, { name, y: spot(y), pressed, index, count, turn }));
     } else if (message?.phr === "image-chunk") {
       showImage(images.add(message.data.chunk));
+    } else if (message?.phr === "image-gone") {
+      moveImage(message.data.turn, "", "");
     } else if (message?.phr === "image-failed") {
       setRequest({ kind: "failed", large: message.data.large, y: spot(message.data.y) });
     } else if (message?.phr === "escape") {
@@ -424,11 +458,13 @@ export function ImageFrame({
   page,
   theme,
   onClose,
+  onStep,
 }: {
   image: PageImage;
   page: LoadedPage;
   theme: PluginTheme;
   onClose(): void;
+  onStep(by: number): void;
 }) {
   const background = (theme.colors.surface0 || DEFAULT_THEMES.dark.colors.surface0).replace(
     /[;{}<>]/g,
@@ -438,6 +474,14 @@ export function ImageFrame({
   // The end of the address is enough to tell images apart, and a data: URL is large.
   const reload = useReload(`image:${image.src.length}:${image.src.slice(-64)}`);
   const styles = useMemo(() => frameStyles(theme), [theme]);
+  useEffect(() => onArrowKeys(onStep));
+  if (!image.src) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <Text style={styles.muted}>This image is no longer on the page.</Text>
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <HtmlFrame
@@ -448,7 +492,9 @@ export function ImageFrame({
         html={html}
         csp={{ resourceDomains: page.resourceDomains }}
         onMessage={(value) => {
-          if (readPageMessage(value)?.phr === "escape") onClose();
+          const message = readPageMessage(value);
+          if (message?.phr === "escape") onClose();
+          if (message?.phr === "step") onStep(message.data.by);
         }}
       />
       {reload.stopped ? (

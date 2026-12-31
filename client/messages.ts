@@ -1,5 +1,6 @@
 // startingHeight is adapted from T3 Code (MIT). See THIRD_PARTY_NOTICES.md.
 import { z } from "zod";
+import { MAX_GALLERY } from "../shared/image-transfer";
 
 /** What server/page-script.ts posts. Pages are untrusted, so anything else is ignored. */
 const messageSchema = z.discriminatedUnion("phr", [
@@ -19,8 +20,16 @@ const messageSchema = z.discriminatedUnion("phr", [
       length: z.number().int().optional(),
       name: z.string().transform((name) => name.slice(0, 200)),
       y: z.number().optional(),
+      /** Where a pressed image is among the page's images, when there are more than one. */
+      index: z.number().int().min(0).optional(),
+      count: z.number().int().min(2).max(MAX_GALLERY).optional(),
+      /** Set on an image the app asked for: the number of that request. */
+      turn: z.number().int().positive().optional(),
     }),
   }),
+  z.object({ phr: z.literal("image-gone"), data: z.object({ turn: z.number().int().positive() }) }),
+  /** From the full-screen image viewer's own page: an arrow key. */
+  z.object({ phr: z.literal("step"), data: z.object({ by: z.union([z.literal(-1), z.literal(1)]) }) }),
   z.object({ phr: z.literal("image-chunk"), data: z.object({ chunk: z.string() }) }),
   z.object({
     phr: z.literal("image-failed"),

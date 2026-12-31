@@ -86,3 +86,26 @@ export function holdScrollPosition(wrapper: unknown): (() => void) | undefined {
     if (shownFrames.size === 0) document.removeEventListener("scroll", onScroll, options);
   };
 }
+
+interface Key {
+  key: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+/** Web only: left and right arrow keys pressed in the app, as -1 and 1. Returns the cleanup. */
+export function onArrowKeys(step: (by: number) => void): (() => void) | undefined {
+  if (Platform.OS !== "web") return undefined;
+  const { document } = globalThis as unknown as {
+    document: Record<"addEventListener" | "removeEventListener", (type: string, listener: (event: Key) => void) => void>;
+  };
+  const listener = ({ key, altKey, ctrlKey, metaKey, shiftKey }: Key) => {
+    if (altKey || ctrlKey || metaKey || shiftKey) return;
+    if (key === "ArrowLeft") step(-1);
+    if (key === "ArrowRight") step(1);
+  };
+  document.addEventListener("keydown", listener);
+  return () => document.removeEventListener("keydown", listener);
+}

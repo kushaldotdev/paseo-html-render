@@ -1,7 +1,12 @@
 // The full-screen image viewer's own page. It runs in a sandboxed frame, not in the app.
 const SCRIPT = `
 document.addEventListener("click",function(){document.body.classList.toggle("full")});
-window.addEventListener("keydown",function(event){if(event.key==="Escape")window.parent.postMessage({phr:"escape"},"*")});
+window.addEventListener("keydown",function(event){
+  if(event.key==="Escape")window.parent.postMessage({phr:"escape"},"*");
+  var by=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:0;
+  // At full size the arrows scroll the image.
+  if(by&&!document.body.classList.contains("full")&&!(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey))window.parent.postMessage({phr:"step",data:{by:by}},"*");
+});
 `;
 
 /** One image, fitted to the window. Press it to switch to its full size and scroll around. */

@@ -2,7 +2,7 @@
 // openImage.js, selection.js, scrollIntoView.js, escape.js and base.css (MIT). See
 // THIRD_PARTY_NOTICES.md.
 // It talks to client/page.tsx through `window.parent`, which Paseo provides on every platform.
-import { IMAGE_CHUNK, MAX_IMAGE_SRC } from "../shared/image-transfer";
+import { IMAGE_CHUNK, MAX_GALLERY, MAX_IMAGE_SRC } from "../shared/image-transfer";
 
 const BASE_CSS = `
 html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
@@ -20,10 +20,28 @@ const SCRIPT = String.raw`(function(){
 var sheet=document.getElementById("phr-theme");
 function post(type,data){try{window.parent.postMessage({phr:type,data:data},"*")}catch(e){}}
 
+function address(image){return image.currentSrc||image.src}
+function openable(image){var src=address(image);return src.length<=${MAX_IMAGE_SRC}&&/^(https:\/\/|data:image\/)/i.test(src)}
+function sendImage(image,about){
+  var src=address(image);
+  about.src=src.slice(0,${IMAGE_CHUNK});
+  about.length=src.length;
+  about.name=(image.alt||image.title||"").slice(0,200);
+  post("image",about);
+  for(var at=${IMAGE_CHUNK};at<src.length;at+=${IMAGE_CHUNK})post("image-chunk",{chunk:src.slice(at,at+${IMAGE_CHUNK})});
+}
+// The images the viewer can step through from the one last pressed. Each is sent only when asked for.
+var gallery=[];
+
 window.addEventListener("message",function(event){
   if(event.source!==window.parent||window.parent===window)return;
   var data=event.data;
   if(data&&data.phr==="theme"&&typeof data.css==="string"&&!/[<]/.test(data.css))sheet.textContent=data.css;
+  if(data&&data.phr==="image-get"){
+    var image=gallery[data.index];
+    if(image&&image.isConnected&&openable(image))sendImage(image,{turn:data.turn});
+    else post("image-gone",{turn:data.turn});
+  }
 });
 
 window.addEventListener("click",function(event){
@@ -43,12 +61,13 @@ window.addEventListener("click",function(event){
   var before=image.getBoundingClientRect(),y=event.clientY;
   // After the page's own handlers: a page that cancels the click or zooms the image itself wins.
   setTimeout(function(){
-    var after=image.getBoundingClientRect(),src=image.currentSrc||image.src;
+    var after=image.getBoundingClientRect(),src=address(image);
     if(event.defaultPrevented||before.width!==after.width||before.height!==after.height||!src)return;
-    var large=src.length>${MAX_IMAGE_SRC};
-    if(large||!/^(https:\/\/|data:image\/)/i.test(src)){post("image-failed",{large:large,y:y});return}
-    post("image",{src:src.slice(0,${IMAGE_CHUNK}),length:src.length,name:(image.alt||image.title||"").slice(0,200),y:y});
-    for(var at=${IMAGE_CHUNK};at<src.length;at+=${IMAGE_CHUNK})post("image-chunk",{chunk:src.slice(at,at+${IMAGE_CHUNK})});
+    if(!openable(image)){post("image-failed",{large:src.length>${MAX_IMAGE_SRC},y:y});return}
+    var all=Array.prototype.filter.call(document.images||[],function(item){return !item.closest("a[href],button")&&openable(item)});
+    var at=all.indexOf(image),from=Math.max(0,Math.min(at-${MAX_GALLERY / 2},all.length-${MAX_GALLERY}));
+    gallery=at<0?[]:all.slice(from,from+${MAX_GALLERY});
+    sendImage(image,gallery.length>1?{y:y,index:at-from,count:gallery.length}:{y:y});
   });
 });
 

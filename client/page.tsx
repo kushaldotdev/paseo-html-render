@@ -79,6 +79,32 @@ function ZoomControls({
   );
 }
 
+/** Previous, the position and next, for a page with several images. */
+function GalleryControls({
+  gallery,
+  theme,
+  onStep,
+}: {
+  gallery: NonNullable<PageImage["gallery"]>;
+  theme: PluginTheme;
+  onStep(by: number): void;
+}) {
+  const color = theme.colors.foreground;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <HeaderButton label="Previous image" disabled={gallery.index === 0} onPress={() => onStep(-1)}>
+        <Icon name="ChevronLeft" size={18} color={color} />
+      </HeaderButton>
+      <Text accessibilityLiveRegion="polite" style={{ color, fontSize: theme.fontSize?.sm ?? 13 }}>
+        {`${gallery.index + 1} of ${gallery.count}`}
+      </Text>
+      <HeaderButton label="Next image" disabled={gallery.index === gallery.count - 1} onPress={() => onStep(1)}>
+        <Icon name="ChevronRight" size={18} color={color} />
+      </HeaderButton>
+    </View>
+  );
+}
+
 function FullScreen({
   title,
   theme,
@@ -150,10 +176,31 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
 
   // A frame keeps the sites it was opened with, so a change to them mounts it again.
   const sites = JSON.stringify([page.data?.resourceDomains, page.data?.connectDomains]);
+  // An image asked for from the viewer must not open it again once closed.
+  const showImage = (next: PageImage, moved?: boolean) =>
+    setImage((current) => (moved && !current ? current : next));
+  const gallery = image?.gallery;
+  const step = (by: number) => {
+    const next = gallery ? gallery.index + by : -1;
+    if (gallery && next >= 0 && next < gallery.count) gallery.show(next);
+  };
   const viewer =
     image && page.data ? (
-      <FullScreen title={image.name || "Image"} theme={theme} onClose={() => setImage(undefined)}>
-        <ImageFrame image={image} page={page.data} theme={theme} onClose={() => setImage(undefined)} />
+      <FullScreen
+        title={image.name || "Image"}
+        theme={theme}
+        onClose={() => setImage(undefined)}
+        actions={gallery ? <GalleryControls gallery={gallery} theme={theme} onStep={step} /> : null}
+      >
+        <ImageFrame
+          // A frame of its own for each image.
+          key={gallery?.index}
+          image={image}
+          page={page.data}
+          theme={theme}
+          onClose={() => setImage(undefined)}
+          onStep={step}
+        />
       </FullScreen>
     ) : null;
   const expand = () => {
@@ -175,7 +222,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
         agentId={agentId}
         theme={theme}
         height={height}
-        onImage={setImage}
+        onImage={showImage}
         onExpand={expand}
         onHeight={(measured) => rememberHeight(pageId, width, measured)}
       />
@@ -242,7 +289,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
             page={page.data}
             agentId={agentId}
             theme={theme}
-            onImage={setImage}
+            onImage={showImage}
             onEscape={collapse}
             onQuoted={collapse}
           />
