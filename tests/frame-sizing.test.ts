@@ -70,7 +70,7 @@ ${drive}
 }
 
 it("serves the resize fix exactly once", () => {
-  expect(head.match(/addEventListener\("resize"/g)).toHaveLength(1);
+  expect(head.match(/setAttribute\("data-phr-height"/g)).toHaveLength(1);
   expect(head.match(/details-content/g)).toHaveLength(1);
 });
 

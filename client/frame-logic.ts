@@ -73,6 +73,17 @@ export function createImageAssembly<T>() {
   };
 }
 
+/** The next zoom level of the full-screen view, `by` steps of 25% away, from 50% to 200%. */
+export const zoomBy = (zoom: number, by: number) => Math.max(0.5, Math.min(2, zoom + by * 0.25));
+
+/** A spot in a page shown at `zoom`, as the app's own coordinates. */
+export const atZoom = <T extends { top: number; bottom: number; left: number }>(spot: T, zoom: number): T => ({
+  ...spot,
+  top: spot.top * zoom,
+  bottom: spot.bottom * zoom,
+  left: spot.left * zoom,
+});
+
 /** Keeps `size` inside `room`, with a small margin. */
 export const clamp = (at: number, size: number, room: number) =>
   Math.max(4, Math.min(at, room - size - 4));

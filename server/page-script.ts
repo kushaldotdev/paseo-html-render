@@ -64,7 +64,10 @@ function report(){
   var box=text?range.getBoundingClientRect():null;
   post("selection",{text:text,truncated:full.length>8000,left:box?box.left:0,top:box?box.top:0,bottom:box?box.bottom:0});
 }
-document.addEventListener("selectionchange",function(){if(!pending){pending=true;requestAnimationFrame(report)}});
+function schedule(){if(!pending){pending=true;requestAnimationFrame(report)}}
+document.addEventListener("selectionchange",schedule);
+// A reflow, as on zooming, moves the selected text without changing the selection.
+window.addEventListener("resize",schedule);
 
 window.addEventListener("keydown",function(event){
   if(!event.isTrusted||event.key!=="Escape"||event.isComposing||event.repeat||document.fullscreenElement||document.querySelector(":modal"))return;

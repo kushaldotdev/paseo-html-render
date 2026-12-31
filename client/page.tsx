@@ -15,18 +15,82 @@ import {
 } from "react-native";
 import { getPageRpc, type PageItem } from "../shared/contract";
 import { ImageFrame, PageFrame, type PageImage } from "./frame";
-import { recallHeight, rememberHeight } from "./frame-logic";
+import { recallHeight, rememberHeight, zoomBy } from "./frame-logic";
 import { startingHeight } from "./messages";
+
+/** A button of the full-screen header, large enough to press on a phone. */
+function HeaderButton({
+  label,
+  disabled = false,
+  onPress,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onPress(): void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        minWidth: 44,
+        minHeight: 44,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** Zoom out, the level (press to go back to 100%) and zoom in, as in T3 Code's HtmlRenderDialog. */
+function ZoomControls({
+  zoom,
+  theme,
+  onZoom,
+}: {
+  zoom: number;
+  theme: PluginTheme;
+  onZoom(zoom: number): void;
+}) {
+  const color = theme.colors.foreground;
+  const percent = `${Math.round(zoom * 100)}%`;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <HeaderButton label="Zoom out" disabled={zoomBy(zoom, -1) === zoom} onPress={() => onZoom(zoomBy(zoom, -1))}>
+        <Icon name="Minus" size={18} color={color} />
+      </HeaderButton>
+      <HeaderButton label={`Reset zoom, now ${percent}`} onPress={() => onZoom(1)}>
+        <Text style={{ color, fontSize: theme.fontSize?.sm ?? 13, minWidth: 40, textAlign: "center" }}>
+          {percent}
+        </Text>
+      </HeaderButton>
+      <HeaderButton label="Zoom in" disabled={zoomBy(zoom, 1) === zoom} onPress={() => onZoom(zoomBy(zoom, 1))}>
+        <Icon name="Plus" size={18} color={color} />
+      </HeaderButton>
+    </View>
+  );
+}
 
 function FullScreen({
   title,
   theme,
   onClose,
+  actions,
   children,
 }: {
   title: string;
   theme: PluginTheme;
   onClose(): void;
+  /** Controls beside Close, in the header so that they cover neither the page nor the status bar. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -57,14 +121,10 @@ function FullScreen({
           >
             {title}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            onPress={onClose}
-            style={{ padding: 12 }}
-          >
+          {actions}
+          <HeaderButton label="Close" onPress={onClose}>
             <Icon name="X" size={18} color={theme.colors.foreground} />
-          </Pressable>
+          </HeaderButton>
         </View>
         {children}
       </SafeAreaView>
@@ -84,6 +144,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [image, setImage] = useState<PageImage>();
+  const [zoom, setZoom] = useState(1);
   const height = recallHeight(pageId, width) ?? startingHeight(item.data, width);
   const muted = { color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 13 };
 
@@ -95,6 +156,10 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
         <ImageFrame image={image} page={page.data} theme={theme} onClose={() => setImage(undefined)} />
       </FullScreen>
     ) : null;
+  const expand = () => {
+    setZoom(1);
+    setExpanded(true);
+  };
   const collapse = () => {
     setExpanded(false);
     setImage(undefined);
@@ -111,7 +176,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
         theme={theme}
         height={height}
         onImage={setImage}
-        onExpand={() => setExpanded(true)}
+        onExpand={expand}
         onHeight={(measured) => rememberHeight(pageId, width, measured)}
       />
     );
@@ -152,7 +217,7 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
             accessibilityRole="button"
             accessibilityLabel={`Open ${title} full screen`}
             hitSlop={8}
-            onPress={() => setExpanded(true)}
+            onPress={expand}
             // hitSlop does nothing on the web, so a phone browser needs the size itself.
             style={{ padding: layout.compact ? 13 : 6 }}
           >
@@ -163,11 +228,17 @@ export function HtmlPage({ item, agentId, theme, layout }: PluginTimelineItemPro
       {body}
       {/* iOS cannot show two sibling modals, so the image viewer goes inside the open one. */}
       {expanded && page.data ? (
-        <FullScreen title={title} theme={theme} onClose={collapse}>
+        <FullScreen
+          title={title}
+          theme={theme}
+          onClose={collapse}
+          actions={<ZoomControls zoom={zoom} theme={theme} onZoom={setZoom} />}
+        >
           <PageFrame
             key={sites}
             pageId={pageId}
             fill
+            zoom={zoom}
             page={page.data}
             agentId={agentId}
             theme={theme}

@@ -13,6 +13,7 @@ Parts of this plugin are adapted from [T3 Code](https://github.com/pingdotgg/t3c
 | `server/browser.ts` | Debugging-pipe approach, Chrome flags and console handling: `apps/server/src/htmlRender/headlessChrome.ts` |
 | `server/public-proxy.ts` | `apps/server/src/htmlRender/publicProxy.ts` |
 | `shared/theme.ts` | Theme variable names, the 3:1 contrast step and chart colours: `packages/shared/src/htmlRender.ts` |
+| `client/page.tsx` | Zoom controls and levels of the full-screen view: `apps/web/src/components/chat/HtmlRenderDialog.tsx` |
 | `client/messages.ts` | Choosing a starting height from measured widths: `packages/shared/src/htmlRender.ts` |
 
 T3 Code is distributed under this licence:

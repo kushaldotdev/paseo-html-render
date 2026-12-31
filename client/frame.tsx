@@ -7,6 +7,7 @@ import { MAX_FIT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT } from "../shared/contract";
 import { imageDocument } from "../shared/image-document";
 import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
 import {
+  atZoom,
   clamp,
   createImageAssembly,
   createPressGate,
@@ -187,6 +188,7 @@ export function PageFrame({
   theme,
   height,
   fill,
+  zoom = 1,
   onImage,
   onEscape,
   onQuoted,
@@ -200,6 +202,8 @@ export function PageFrame({
   /** Starting height. Leave out with `fill`. */
   height?: number;
   fill?: boolean;
+  /** How much a filling page is enlarged. It is laid out that much narrower, so it reflows. */
+  zoom?: number;
   onImage(image: PageImage): void;
   onEscape?(): void;
   onQuoted?(): void;
@@ -253,9 +257,11 @@ export function PageFrame({
 
   function onMessage(value: unknown) {
     const message = readPageMessage(value);
+    // The page reports spots in its own pixels, which `zoom` enlarges.
+    const spot = (y?: number) => (y === undefined ? undefined : y * zoom);
     if (message?.phr === "link") {
       // A page can ask for a link nobody pressed, so the user always sees where it goes.
-      setRequest({ kind: "link", url: message.data.url, y: message.data.y });
+      setRequest({ kind: "link", url: message.data.url, y: spot(message.data.y) });
     } else if (message?.phr === "image") {
       const { src, length, name, y } = message.data;
       // Judged on the first piece, while the press is fresh.
@@ -264,15 +270,15 @@ export function PageFrame({
         Platform.OS === "web"
           ? pressGate(takeFramePress(wrapper.current), Date.now())
           : tap.take(Date.now());
-      showImage(images.start(src, length, { name, y, pressed }));
+      showImage(images.start(src, length, { name, y: spot(y), pressed }));
     } else if (message?.phr === "image-chunk") {
       showImage(images.add(message.data.chunk));
     } else if (message?.phr === "image-failed") {
-      setRequest({ kind: "failed", ...message.data });
+      setRequest({ kind: "failed", large: message.data.large, y: spot(message.data.y) });
     } else if (message?.phr === "escape") {
       onEscape?.();
     } else if (message?.phr === "selection") {
-      setSelection(message.data.text ? message.data : undefined);
+      setSelection(message.data.text ? atZoom(message.data, zoom) : undefined);
     }
   }
 
@@ -287,32 +293,49 @@ export function PageFrame({
       {/* Only touches on the page count as a tap, not those on the controls around it. */}
       <View
         ref={wrapper}
-        style={fill ? { flex: 1, minHeight: 0 } : undefined}
+        style={fill ? { flex: 1, minHeight: 0, overflow: "hidden" } : undefined}
         onTouchStart={({ nativeEvent }) => tap.start(nativeEvent.pageX, nativeEvent.pageY, Date.now())}
         onTouchEnd={({ nativeEvent }) => tap.end(nativeEvent.pageX, nativeEvent.pageY, Date.now())}
       >
-        <HtmlFrame
-          key={reload.key}
-          ref={frame}
-          html={html}
-          csp={csp}
-          {...(fill ? { fill: true } : { autoHeight: FRAME_BOUNDS, height })}
-          onLoad={() => {
-            reload.onReady();
-            themes.loaded(css);
-          }}
-          onContentHeight={({ height: content }) => {
-            if (fill) return;
-            setCut(Platform.OS === "android" && content > FRAME_BOUNDS.max);
-            onHeight?.(Math.min(FRAME_BOUNDS.max, Math.max(FRAME_BOUNDS.min, content)));
-          }}
-          onMessage={onMessage}
-          onError={(event) => {
-            if (event.type === "script") setProblem("Part of this page may not work: it has a script error.");
-            if (event.type === "navigation" || event.type === "load") setProblem(undefined);
-            reload.onError(event);
-          }}
-        />
+        {/* Scaling a smaller or larger frame reflows the page without loading it again. */}
+        <View
+          style={
+            fill
+              ? {
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: `${100 / zoom}%`,
+                  height: `${100 / zoom}%`,
+                  transform: [{ scale: zoom }],
+                  transformOrigin: "top left",
+                }
+              : undefined
+          }
+        >
+          <HtmlFrame
+            key={reload.key}
+            ref={frame}
+            html={html}
+            csp={csp}
+            {...(fill ? { fill: true } : { autoHeight: FRAME_BOUNDS, height })}
+            onLoad={() => {
+              reload.onReady();
+              themes.loaded(css);
+            }}
+            onContentHeight={({ height: content }) => {
+              if (fill) return;
+              setCut(Platform.OS === "android" && content > FRAME_BOUNDS.max);
+              onHeight?.(Math.min(FRAME_BOUNDS.max, Math.max(FRAME_BOUNDS.min, content)));
+            }}
+            onMessage={onMessage}
+            onError={(event) => {
+              if (event.type === "script") setProblem("Part of this page may not work: it has a script error.");
+              if (event.type === "navigation" || event.type === "load") setProblem(undefined);
+              reload.onError(event);
+            }}
+          />
+        </View>
       </View>
       {/* Android may not scroll a page inside the chat. */}
       {cut && onExpand ? (

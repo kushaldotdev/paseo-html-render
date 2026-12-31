@@ -24,7 +24,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 2. **Fix.** The agent corrects what looks wrong or logs errors.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
-A shown page follows your theme, fits its height to its content and can be opened full screen.
+A shown page follows your theme, fits its height to its content and can be opened full screen, where you can zoom from 50% to 200%. The page reflows at each level.
 
 - Selecting text offers **Quote in message**.
 - A link asks before it opens.
@@ -95,13 +95,13 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Preview with screenshot, content height and console | Supported |
 | Interactive page inline, fitted to its content | Supported |
 | Theme variables that follow the app theme | Supported |
-| Quote (cite) selected text | Supported |
-| Full screen | Different: no zoom buttons |
+| Quote (cite) selected text | Different: a plain quote, with no link back to the page |
+| Full screen | Supported, with zoom |
 | Local images and file paths | Different: T3 allows them only in full-access threads. Here any agent can name them, and Paseo's permission rules apply. |
 | Remote files | Different: T3 loads remote URLs as they are. Here only HTTPS sites the page names, and you can block them. |
 | Plain `http` files | Not supported |
 | Forms, popups and downloads | Not supported |
-| Iframes inside a page | Not supported: blocked |
+| Iframes inside a page | Different: iframes to other sites are blocked, while `srcdoc` iframes run on web |
 | Open images | Different: one image at a time, no gallery |
 | App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
 | Ask in side chat | Not supported |
