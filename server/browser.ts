@@ -308,6 +308,7 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
   const session = String(sessionId);
   const messages: ConsoleMessage[] = [];
   let omitted = 0;
+  let networkChanged = false;
   let html = "";
   let loaded = () => {};
   const send = (method: string, params?: Params) => browser.send(method, params, session);
@@ -337,6 +338,7 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
     }
     const message = readConsole(method, params);
     if (!message) return;
+    if (method === "Log.entryAdded" && message.text.includes("net::ERR_NETWORK_CHANGED")) networkChanged = true;
     if (messages.length >= MAX_MESSAGES) {
       omitted += 1;
       return;
@@ -370,8 +372,9 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
     }),
   ]);
   return {
-    async load(document: string): Promise<number> {
+    async load(document: string, reloads = 2): Promise<number> {
       html = document;
+      networkChanged = false;
       let timer: NodeJS.Timeout | undefined;
       const done = new Promise<boolean>((resolve) => {
         loaded = () => resolve(true);
@@ -390,6 +393,13 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
       }
       clearTimeout(timer);
       await send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true });
+      // Chrome drops its requests when this machine's network changes, as when a container starts.
+      // That says nothing about the page, so it is loaded again, twice at most.
+      if (networkChanged && reloads > 0) {
+        messages.length = 0;
+        omitted = 0;
+        return this.load(document, reloads - 1);
+      }
       const { result } = await send("Runtime.evaluate", { expression: HEIGHT, returnByValue: true });
       return Math.max(1, Math.ceil(Number((result as RemoteObject).value) || 0));
     },

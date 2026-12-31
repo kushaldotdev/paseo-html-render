@@ -20,7 +20,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 
 ## How it works
 
-1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output. The page is not shown in the chat yet, though you can see the screenshot in the tool call's details.
+1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, though you can see the screenshot in the tool call's details.
 2. **Fix.** The agent corrects what looks wrong or logs errors.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
@@ -53,6 +53,7 @@ Known limits:
 
 - If a shown page grows twice by the same amount within about 300 ms, its frame can stay too short and clip it.
 - A page that resizes itself in its own `resize` handler behaves unpredictably.
+- Chrome can run a shown page before it has a layout, so every width reads 0. Such a page gets one `resize` once it has loaded and has a width. A script that sizes a drawing from a width only once, with no `resize` listener or `ResizeObserver`, can still come up empty.
 - Viewport units set from a script are not rejected.
 - Local image paths without quotes, as in `<img src=/path.png>`, are not copied into the page. Unquoted `url(...)` in CSS is.
 

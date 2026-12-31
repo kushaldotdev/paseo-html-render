@@ -81,6 +81,38 @@ describe.skipIf(!CHROME)("a resized frame (needs Chrome or Chromium)", { timeout
   });
 });
 
+// Notes the width the chart found each time it drew, as a page that redraws on resize would.
+const CHART = `<div id="chart"></div><script>window.seen=[];
+function draw(){var w=chart.clientWidth;seen.push(w);if(w>=100)chart.style.height=w+"px"}
+addEventListener("resize",draw);draw()</script>`;
+
+// Chrome can run a framed page before it has any layout: innerWidth is final, every width reads 0
+// and no resize follows. Hiding the root until a timer fires gives a page the same view, every time.
+const NO_LAYOUT_YET = `<style id="hide">html{display:none}</style><script>setTimeout(function(){hide.remove()},300)</script>`;
+
+/** The widths the chart found, in a page whose layout comes late or is there from the start. */
+async function widths(before: string) {
+  const { consoleMessages } = await capturePage({
+    executable: CHROME!,
+    width: 360,
+    appearance: "light",
+    // The capture waits for this in place of the fonts, long enough for a late resize.
+    html: `<script>var ready=new Promise(function(done){setTimeout(done,1500)});Object.defineProperty(document,"fonts",{value:{ready:ready}})</script>
+${before}${head}<body>${CHART}<script>setTimeout(function(){console.log(JSON.stringify(seen))},1000)</script>`,
+  });
+  return JSON.parse(consoleMessages.at(-1)!.text) as number[];
+}
+
+describe.skipIf(!CHROME)("a page framed before it has a layout (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+  it("is told to resize once it has one", async () => {
+    expect(await widths(NO_LAYOUT_YET)).toEqual([0, 344]);
+  });
+
+  it("gets no resize when it starts with one", async () => {
+    expect(await widths("")).toEqual([344]);
+  });
+});
+
 const ROWS = `<div id="list"><div style="height:300px"></div></div><script>
 function add(){var row=document.createElement("div");row.style.height="57px";list.appendChild(row)}
 [500,1500].forEach(function(at){setTimeout(add,at)})</script>`;
