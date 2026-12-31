@@ -291,6 +291,8 @@ function readConsole(method: string, params: Params): ConsoleMessage | undefined
   if (method === "Log.entryAdded") {
     const entry = params.entry as { level: string; text: string; url?: string };
     if (entry.level !== "error" && entry.level !== "warning") return;
+    // Logged for every press of a submit button, though the page's submit handlers do run.
+    if (entry.text.startsWith("Blocked form submission")) return;
     const text = entry.url && !entry.url.startsWith(PAGE_URL) ? `${entry.text} ${entry.url}` : entry.text;
     return { level: entry.level, text };
   }

@@ -30,7 +30,7 @@ Agents get two tools. `html_preview` renders a page in a headless browser on the
 
 ## Limits
 
-- Pages cannot use storage that lasts, forms, popups, iframes, navigation, plain `http` files or viewport height units.
+- Pages cannot use storage that lasts, send forms (their submit handlers do run), or use popups, iframes to other sites, navigation, plain `http` files or viewport height units.
 - A page can be at most 10 MiB, including images, and can name at most 300 different local images.
 - A frame can clip a page that grows twice by the same amount within about 300 ms, and a page that resizes itself in its own resize handler behaves unpredictably.
 - Viewport units set from a script and unquoted local image paths in markup are not caught.

@@ -52,8 +52,63 @@ window.addEventListener("click",function(event){
   });
 });
 
-var pending=false,shown=false;
-function report(){
+// The frame's sandbox drops a form's submission before "submit" fires, so the page's own handlers
+// would never run. This fires the event for them; nothing is sent. Where an engine does submit, as
+// the phone apps' web views may, its own "submit" or "invalid" arrives first and this stands down.
+var waiting=[],submitting=new WeakSet();
+function isSubmit(node){return !!node&&(node.localName==="button"?node.type==="submit":node.localName==="input"&&(node.type==="submit"||node.type==="image"))}
+function submit(form,button){
+  if(!form||!form.isConnected||submitting.has(form))return;
+  submitting.add(form);
+  try{
+    if(!form.noValidate&&!(button&&button.formNoValidate)&&!form.reportValidity())return;
+    form.dispatchEvent(new SubmitEvent("submit",{bubbles:true,cancelable:true,submitter:button}));
+  }finally{submitting.delete(form)}
+}
+// Runs once the page's own handlers have, since they may cancel the press.
+function later(event,form,button){
+  waiting.push({event:event,form:form,run:function(){if(!event.defaultPrevented)submit(form(),button)}});
+  setTimeout(function(){run(0)});
+}
+function run(from){waiting.splice(from).forEach(function(job){job.run()})}
+function native(event){
+  if(!event.isTrusted)return;
+  var form=event.type==="submit"?event.target:event.target.form;
+  // A page's own handler may check validity while the press is still being dispatched.
+  waiting=waiting.filter(function(job){return job.form()!==form||(event.type==="invalid"&&job.event.eventPhase!==0)});
+}
+window.addEventListener("submit",native,true);
+window.addEventListener("invalid",native,true);
+window.addEventListener("click",function(event){
+  var button=event.composedPath().find(isSubmit);
+  if(button&&!button.matches(":disabled"))later(event,function(){return button.form},button);
+},true);
+// Enter in a form with a submit button presses that button. Without one, a form with a single such
+// field is submitted by the field itself.
+var FIELDS=/^(text|search|email|url|tel|password|number|date|month|week|time|datetime-local)$/;
+window.addEventListener("keypress",function(event){
+  var field=event.composedPath()[0],form=field&&field.localName==="input"&&field.form;
+  if(!event.isTrusted||event.key!=="Enter"||event.isComposing||!form||!FIELDS.test(field.type))return;
+  var all=Array.prototype.filter.call(field.getRootNode().querySelectorAll("input,button"),function(node){return node.form===form});
+  if(all.some(isSubmit)||all.filter(function(node){return node.localName==="input"&&FIELDS.test(node.type)}).length!==1)return;
+  later(event,function(){return field.form},null);
+},true);
+if(window.HTMLFormElement){
+  // Asked of the browser, a sandboxed frame only logs that it is blocked.
+  HTMLFormElement.prototype.requestSubmit=function(submitter){
+    if(submitter!=null){
+      if(!isSubmit(submitter))throw new TypeError("The specified element is not a submit button.");
+      if(submitter.form!==this)throw new DOMException("The specified element is not owned by this form element.","NotFoundError");
+    }
+    submit(this,submitter==null?null:submitter);
+  };
+  // A script's click() submits before it returns.
+  var nativeClick=HTMLElement.prototype.click;
+  HTMLElement.prototype.click=function(){var from=waiting.length;nativeClick.call(this);run(from)};
+}
+
+var pending=false,shown=false,sent="",settled;
+function report(moved){
   pending=false;
   var selection=document.getSelection(),active=document.activeElement;
   var range=selection&&selection.rangeCount&&!selection.isCollapsed?selection.getRangeAt(0):null;
@@ -62,12 +117,15 @@ function report(){
   if(!text&&!shown)return;
   shown=!!text;
   var box=text?range.getBoundingClientRect():null;
-  post("selection",{text:text,truncated:full.length>8000,left:box?box.left:0,top:box?box.top:0,bottom:box?box.bottom:0});
+  var data={text:text,truncated:full.length>8000,left:box?box.left:0,top:box?box.top:0,bottom:box?box.bottom:0},key=JSON.stringify(data)+innerWidth;
+  if(moved===true&&key===sent)return;
+  sent=key;
+  post("selection",data);
 }
-function schedule(){if(!pending){pending=true;requestAnimationFrame(report)}}
-document.addEventListener("selectionchange",schedule);
+document.addEventListener("selectionchange",function(){if(!pending){pending=true;requestAnimationFrame(report)}});
 // A reflow, as on zooming, moves the selected text without changing the selection.
-window.addEventListener("resize",schedule);
+// Debounced, since a screenshot resizes the page and back.
+window.addEventListener("resize",function(){clearTimeout(settled);if(shown)settled=setTimeout(function(){report(true)},100)});
 
 window.addEventListener("keydown",function(event){
   if(!event.isTrusted||event.key!=="Escape"||event.isComposing||event.repeat||document.fullscreenElement||document.querySelector(":modal"))return;

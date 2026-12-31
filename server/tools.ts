@@ -51,7 +51,7 @@ export const PREVIEW_DESCRIPTION = [
   "Check an HTML page before html_render. Returns a screenshot, contentHeight and console output. The preview is for you: it is not shown in the reply, though the user may find it in the tool call's details.",
   "Self-contained: inline <style> and <script>. Local images by absolute path are embedded; other local files are not.",
   "HTTPS files load from any site the page names (add <link rel=preconnect href> for a site that only another file names).",
-  "No storage, forms, popups, iframes or navigation. vh, vb and vmax are rejected.",
+  "No storage, popups, iframes or navigation. Forms send nothing; submit handlers run. vh, vb and vmax are rejected.",
   "Theme and layout rules are in html_render.",
 ].join(" ");
 

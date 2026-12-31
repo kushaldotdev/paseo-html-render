@@ -28,6 +28,7 @@ A shown page follows your theme, fits its height to its content and can be opene
 
 - Selecting text offers **Quote in message**.
 - A link asks before it opens.
+- A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. Nothing is sent.
 - Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
 - In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
 
@@ -43,7 +44,7 @@ A page can use:
 A page cannot use:
 
 - Storage that lasts. `localStorage` and `sessionStorage` are cleared when the page reloads.
-- Forms, popups, iframes or navigation to another page.
+- Sending a form, popups, iframes to other sites or navigation to another page. `form.submit()` does nothing.
 - Plain `http` files, or other local files by path.
 - `vh`, `vb` or `vmax` lengths. The frame grows to fit the page, so they would grow without end.
 
@@ -100,7 +101,8 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Local images and file paths | Different: T3 allows them only in full-access threads. Here any agent can name them, and Paseo's permission rules apply. |
 | Remote files | Different: T3 loads remote URLs as they are. Here only HTTPS sites the page names, and you can block them. |
 | Plain `http` files | Not supported |
-| Forms, popups and downloads | Not supported |
+| Forms | Different: submit handlers run, but nothing is sent |
+| Popups and downloads | Not supported. T3's web chat has no downloads either. |
 | Iframes inside a page | Different: iframes to other sites are blocked, while `srcdoc` iframes run on web |
 | Open images | Different: one image at a time, no gallery |
 | App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
