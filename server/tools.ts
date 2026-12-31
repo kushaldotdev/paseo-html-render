@@ -1,0 +1,217 @@
+// The two agent tools. Names, inputs and most of the guidance follow T3 Code's html_preview and
+// html_render (MIT). See THIRD_PARTY_NOTICES.md.
+import { z } from "zod";
+import {
+  COLUMN_WIDTH,
+  MAX_FIT_HEIGHT,
+  MAX_HEIGHT,
+  MAX_TITLE_LENGTH,
+  MIN_HEIGHT,
+  type PageItem,
+  type Preferences,
+  type ViewerTheme,
+} from "../shared/contract";
+import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
+import { BrowserError, type Capture, capturePage, findBrowser, measurePage } from "./browser";
+import { PAGE_HEAD, previewDocument } from "./page-script";
+import { PageError, type PageStore, preparePage, readSource } from "./pages";
+import { onlyOrigins } from "./public-proxy";
+
+const source = {
+  path: z.string().optional().describe("Absolute path to a full .html document. Preferred."),
+  html: z.string().optional().describe("The document itself, instead of path."),
+};
+
+export const previewInput = z.object({
+  ...source,
+  width: z
+    .number()
+    .int()
+    .min(240)
+    .max(1600)
+    .default(COLUMN_WIDTH)
+    .describe(`CSS pixels. Default ${COLUMN_WIDTH}, a desktop reply. Use 360 for phones.`),
+  appearance: z
+    .enum(["light", "dark"])
+    .optional()
+    .describe("Defaults to the theme the user has on."),
+});
+
+export const renderInput = z.object({
+  ...source,
+  title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
+  height: z
+    .number()
+    .min(1)
+    .optional()
+    .describe("contentHeight from html_preview; used until the page has loaded."),
+});
+
+export const PREVIEW_DESCRIPTION = [
+  "Check an HTML page before html_render. Returns a screenshot, contentHeight and console output. The preview is for you: it is not shown in the reply, though the user may find it in the tool call's details.",
+  "Self-contained: inline <style> and <script>. Local images by absolute path are embedded; other local files are not.",
+  "HTTPS files load from any site the page names (add <link rel=preconnect href> for a site that only another file names).",
+  "No storage, forms, popups, iframes or navigation. vh, vb and vmax are rejected.",
+  "Theme and layout rules are in html_render.",
+].join(" ");
+
+export const RENDER_DESCRIPTION = [
+  "Show a finished, interactive HTML page (chart, diagram, mockup, comparison) inline in this chat. Do not announce or restate the page.",
+  `The frame is as wide as a reply (${COLUMN_WIDTH}px desktop, about 360px phones), on the chat background, and fits its height to the content.`,
+  "Leave html, body and the outer element without background, card, border, banner title or side padding.",
+  "Use fluid widths, wrap wide tables in overflow-x:auto, and give charts fixed pixel heights.",
+  "Use these CSS variables, not fixed colors, so the page follows the user's theme:",
+  "--background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background",
+  "(most have a -foreground; accent, destructive, warning, success and info also have a -surface),",
+  "--chart-1 to --chart-6, --radius, --font-sans, --font-mono.",
+].join(" ");
+
+export interface ToolDeps {
+  store: PageStore;
+  settings(): Promise<Preferences>;
+  viewerTheme(): ViewerTheme | undefined;
+  append(agentId: string, item: PageItem): Promise<void>;
+}
+
+const NO_ORIGINS = { resourceDomains: [], connectDomains: [], omitted: [] };
+
+async function prepare(input: { path?: string; html?: string }, preferences: Preferences) {
+  if (preferences.mode === "off") {
+    throw new PageError("The user has turned HTML pages off in the plugin's settings. Answer in text.");
+  }
+  const page = await preparePage(await readSource(input));
+  const origins = preferences.allowRemote ? page.origins : NO_ORIGINS;
+  const notes: string[] = [];
+  if (!preferences.allowRemote && page.origins.connectDomains.length > 0) {
+    notes.push("The user blocks remote content, so files from other sites do not load. Embed them.");
+  }
+  if (origins.omitted.length > 0) {
+    notes.push(`Too many sites; these are blocked: ${origins.omitted.join(", ")}`);
+  }
+  return { ...page, origins, notes };
+}
+
+const themed = (html: string, theme: ViewerTheme) =>
+  withTheme(PAGE_HEAD, themeCss(theme)) + html;
+
+export interface PreviewResult extends Capture {
+  width: number;
+  appearance: "light" | "dark";
+  missingImages: string[];
+  notes: string[];
+}
+
+export async function previewPage(
+  input: z.output<typeof previewInput>,
+  deps: ToolDeps,
+  signal?: AbortSignal,
+): Promise<PreviewResult> {
+  const preferences = await deps.settings();
+  const page = await prepare(input, preferences);
+  const viewer = deps.viewerTheme();
+  const appearance = input.appearance ?? viewer?.appearance ?? "dark";
+  const theme = viewer?.appearance === appearance ? viewer : DEFAULT_THEMES[appearance];
+  let executable: string;
+  try {
+    executable = await findBrowser(preferences.chromePath);
+  } catch (error) {
+    throw new PageError(
+      `${(error as Error).message} Previews need Chrome or Chromium; the user can install one or set its path in the plugin's settings. html_render still works: check the page carefully, show it, and tell the user it was not previewed.`,
+    );
+  }
+  const capture = await capturePage({
+    executable,
+    html: previewDocument(themed(page.html, theme), page.origins),
+    width: input.width,
+    appearance,
+    network: onlyOrigins(page.origins.connectDomains),
+    signal,
+  });
+  return {
+    ...capture,
+    width: input.width,
+    appearance,
+    missingImages: page.missingImages,
+    notes: page.notes,
+  };
+}
+
+export function previewSummary(result: PreviewResult): string {
+  return JSON.stringify({
+    width: result.width,
+    appearance: result.appearance,
+    contentHeight: result.contentHeight,
+    ...(result.capturedHeight < result.contentHeight
+      ? { screenshotStopsAt: result.capturedHeight }
+      : {}),
+    consoleMessages: result.consoleMessages,
+    ...(result.missingImages.length > 0 ? { missingImages: result.missingImages } : {}),
+    ...(result.notes.length > 0 ? { notes: result.notes } : {}),
+  });
+}
+
+export async function renderPage(
+  agentId: string,
+  input: z.output<typeof renderInput>,
+  deps: ToolDeps,
+  signal?: AbortSignal,
+): Promise<string> {
+  const preferences = await deps.settings();
+  const page = await prepare(input, preferences);
+  if (page.missingImages.length > 0) {
+    throw new PageError(
+      `These local images could not be read: ${page.missingImages.join(", ")}. Use absolute paths to existing image files, or remove them.`,
+    );
+  }
+  const theme = deps.viewerTheme() ?? DEFAULT_THEMES.dark;
+  // A page that cannot be measured is still shown, but the agent must know it was not checked.
+  let unchecked: string | undefined;
+  const failed = (error: unknown, advice: string) => {
+    if (!(error instanceof BrowserError)) console.error("Could not measure a page:", error);
+    unchecked = `The page is shown, but it could not be measured or checked for errors: ${(error as Error).message} ${advice}`;
+    return undefined;
+  };
+  const measured = await findBrowser(preferences.chromePath).then(
+    (executable) =>
+      measurePage({
+        executable,
+        html: previewDocument(themed(page.html, theme), page.origins),
+        appearance: theme.appearance,
+        network: onlyOrigins(page.origins.connectDomains),
+        signal,
+      }).catch((error: unknown) =>
+        failed(error, "Run html_preview on it, fix what is wrong and show it again."),
+      ),
+    (error: unknown) =>
+      failed(error, "html_preview needs the same browser, so tell the user the page was not checked."),
+  );
+  const stopIfCancelled = () => {
+    if (signal?.aborted) throw new PageError("Cancelled.");
+  };
+  stopIfCancelled();
+  const pageId = await deps.store.save({
+    html: page.html,
+    resourceDomains: page.origins.resourceDomains,
+    connectDomains: page.origins.connectDomains,
+  });
+  const fit = (height: number) =>
+    Math.min(MAX_FIT_HEIGHT, Math.max(MIN_HEIGHT, Math.round(height)));
+  const atColumn = measured?.heights.find(([width]) => width === COLUMN_WIDTH)?.[1];
+  stopIfCancelled();
+  await deps.append(agentId, {
+    pageId,
+    title: input.title,
+    height: Math.min(MAX_HEIGHT, fit(input.height ?? atColumn ?? 320)),
+    heights: (measured?.heights ?? []).map(([width, height]) => [width, fit(height)]),
+  });
+  return [
+    "Shown to the user in the chat. Don't mention or describe the page; reply with only what it doesn't already say.",
+    ...page.notes,
+    ...(unchecked ? [unchecked] : []),
+    ...(measured && measured.errors.length > 0
+      ? [
+          `The page reported errors while loading. Fix them and show it again: ${measured.errors.slice(0, 5).join(" | ")}`,
+        ]
+      : []),
+  ].join("\n");
+}

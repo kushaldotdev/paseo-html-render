@@ -1,0 +1,58 @@
+// startingHeight is adapted from T3 Code (MIT). See THIRD_PARTY_NOTICES.md.
+import { z } from "zod";
+
+/** What server/page-script.ts posts. Pages are untrusted, so anything else is ignored. */
+const messageSchema = z.discriminatedUnion("phr", [
+  z.object({
+    phr: z.literal("link"),
+    data: z.object({
+      url: z.string().max(8192).regex(/^https?:\/\/[^\s]+$/i),
+      /** Where in the frame the press was. */
+      y: z.number().optional(),
+    }),
+  }),
+  z.object({
+    phr: z.literal("image"),
+    data: z.object({
+      src: z.string().regex(/^(?:https:\/\/|data:image\/)/i),
+      name: z.string().transform((name) => name.slice(0, 200)),
+      y: z.number().optional(),
+    }),
+  }),
+  z.object({
+    phr: z.literal("selection"),
+    data: z.object({
+      text: z.string().max(8000),
+      top: z.number(),
+      bottom: z.number(),
+      left: z.number(),
+      truncated: z.boolean().optional(),
+    }),
+  }),
+  z.object({ phr: z.literal("escape") }),
+]);
+export type PageMessage = z.output<typeof messageSchema>;
+
+export function readPageMessage(value: unknown): PageMessage | undefined {
+  const parsed = messageSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Every character that ends a line somewhere, so no part of a selection escapes the quote. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+export const quote = (text: string, truncated = false) =>
+  `${[...text.trim().split(LINE_BREAK), ...(truncated ? ["[Selection cut at 8000 characters]"] : [])]
+    .map((line) => `> ${line}`)
+    .join("\n")}\n\n`;
+
+/** Frame height before the live page reports its own: the taller of the two nearest samples. */
+export function startingHeight(
+  item: { height: number; heights: ReadonlyArray<readonly [number, number]> },
+  width: number,
+): number {
+  const above = item.heights.findIndex(([sample]) => sample >= width);
+  if (item.heights.length === 0 || above === -1) return item.height;
+  const [sample, height] = item.heights[above]!;
+  return sample === width || above === 0 ? height : Math.max(height, item.heights[above - 1]![1]);
+}

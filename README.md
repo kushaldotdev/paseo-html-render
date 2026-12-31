@@ -1,0 +1,155 @@
+# HTML pages for Paseo
+
+A [Paseo](https://paseo.sh) plugin that lets agents show live, interactive HTML pages (charts, diagrams, mockups, comparisons) inline in the chat. An agent can check a screenshot of its page and fix it before showing it. Modelled on the HTML pages in [T3 Code](https://github.com/pingdotgg/t3code).
+
+![A chart page shown in a chat in a wide window](assets/screenshot-wide.png)
+
+<img src="assets/screenshot-phone.png" alt="The same page in a narrow window, the width of a phone" width="320">
+
+## Install
+
+```bash
+paseo plugin install github:kushaldotdev/paseo-html-render
+```
+
+- Paseo 0.23.0 or later on the host, and Paseo app 0.20.0 or later.
+- Chrome or Chromium on the host for previews. The plugin does not install it.
+- Plugins must be enabled on the host (Settings, then Plugins). Paseo plugins are trusted code that runs without a sandbox.
+
+Installing makes open agents reopen before their next prompt, so that they get the new tools. A running turn is not interrupted.
+
+## How it works
+
+1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output. The page is not shown in the chat yet, though you can see the screenshot in the tool call's details.
+2. **Fix.** The agent corrects what looks wrong or logs errors.
+3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
+
+A shown page follows your theme, fits its height to its content and can be opened full screen.
+
+- Selecting text offers **Quote in message**.
+- A link asks before it opens.
+- Pressing an image opens it on its own. If the plugin cannot tell that you pressed it, it asks first.
+- In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
+
+The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshot saved as a PNG file for the agent to open.
+
+A page can use:
+
+- CSS variables from your theme, such as `--background`, `--foreground`, `--card`, `--primary`, `--chart-1` to `--chart-6` and `--font-mono`.
+- Inline styles and scripts.
+- HTTPS files from the sites its code names, up to 32 sites.
+- Local images by absolute path (PNG, JPEG, GIF, WebP, AVIF, SVG, BMP, ICO). They are copied into the page.
+
+A page cannot use:
+
+- Storage that lasts. `localStorage` and `sessionStorage` are cleared when the page reloads.
+- Forms, popups, iframes or navigation to another page.
+- Plain `http` files, or other local files by path.
+- `vh`, `vb` or `vmax` lengths. The frame grows to fit the page, so they would grow without end.
+
+A page can be at most 10 MiB, including its images, and can name at most 300 different local images.
+
+Known limits:
+
+- If a shown page grows twice by the same amount within about 300 ms, its frame can stay too short and clip it.
+- A page that resizes itself in its own `resize` handler behaves unpredictably.
+- Viewport units set from a script are not rejected.
+- Local image paths without quotes, as in `<img src=/path.png>`, are not copied into the page. Unquoted `url(...)` in CSS is.
+
+## Settings
+
+Under **Settings**, then the **HTML pages** screen of the plugin:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Show HTML pages | Automatic | **Automatic**: agents get the tools and a short instruction to use a page when it explains better than text. **Only when I ask**: the tools, without the instruction. **Off**: no tools for new sessions, and calls from open agents are refused at once. |
+| Include agents started by other agents | Off | Child agents do not get the tools unless this is on. |
+| Load files from other sites | On | Off stops pages loading from other sites, including pages already shown. Pages open in the same window update; reload any other open window. See [Privacy and security](#privacy-and-security). |
+| Browser path | Empty | The browser used for previews. Empty means: `CHROME_PATH`, then Chrome, Chromium, Brave or Edge on the host, then a Playwright Chromium. |
+
+Changes to who gets the tools apply when an agent's session next opens. If previews fail because the host cannot run Chrome's sandbox, setting `PASEO_HTML_RENDER_NO_SANDBOX=1` for the Paseo daemon starts Chrome without it, which removes that protection.
+
+## Why this instead of Generative UI
+
+[Generative UI](https://github.com/anh-chu/paseo-plugin-genui) (checked at version 0.4.1) is a good choice if you want ready-made components: tables, charts, plans, forms, maps, test reports and diffs, with buttons and forms that send your answer back to the agent. This plugin has none of those. It is for free-form HTML that the agent writes itself.
+
+| | Generative UI 0.4.1 | This plugin |
+| --- | --- | --- |
+| What the agent writes | `ui` blocks (components) or `app` blocks (HTML) | HTML |
+| Ready-made components and reply buttons | Yes | No |
+| HTML on phones | `app` blocks do not run in the mobile app, which asks you to open them on desktop | Built to run there; not yet tried on a phone |
+| Network access for HTML | None, so an `app` block cannot load or send anything that way | HTTPS sites the page names; can be turned off |
+| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 484 characters (estimate: 120 tokens), plus two tool definitions of about 2,300 (estimate: 580 tokens) |
+| Instructions about plain Markdown | Use a `ui` block instead of a Markdown table, and Steps instead of a numbered list when explaining how something works | Do not use a page for short answers or simple tables |
+| Agent sees a picture before showing | No; its optional check returns text errors | Yes, with `html_preview`, when Chrome is available |
+
+Token counts are estimates at four characters per token. Some providers load tool definitions only when the agent first needs them.
+
+## Compared with T3 Code
+
+T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of its code are adapted here (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The table comes from reading both sources.
+
+| T3 Code feature | Here |
+| --- | --- |
+| Preview with screenshot, content height and console | Supported |
+| Interactive page inline, fitted to its content | Supported |
+| Theme variables that follow the app theme | Supported |
+| Quote (cite) selected text | Supported |
+| Full screen | Different: no zoom buttons |
+| Local images and file paths | Different: T3 allows them only in full-access threads. Here any agent can name them, and Paseo's permission rules apply. |
+| Remote files | Different: T3 loads remote URLs as they are. Here only HTTPS sites the page names, and you can block them. |
+| Plain `http` files | Not supported |
+| Forms, popups and downloads | Not supported |
+| Iframes inside a page | Not supported: blocked |
+| Open images | Different: one image at a time, no gallery |
+| App keyboard shortcuts while the page has focus | Not supported. Only Escape is passed on, to close full screen. |
+| Ask in side chat | Not supported |
+| Find in chat includes page text | Not supported |
+| Installs Chrome for previews | Not supported: install it yourself |
+
+Paseo's experimental GPUI desktop app cannot show HTML frames. It shows a line saying they are not available in place of the page ([getpaseo/paseo#15438](https://github.com/getpaseo/paseo/issues/15438), open when checked).
+
+## Privacy and security
+
+- **Storage.** Each shown page, with its embedded images, is saved on the host in the plugin's data directory (`plugin-data/paseo-html-render` in the Paseo home directory). The plugin never deletes these pages, and Paseo keeps the directory when a plugin is removed. Delete it yourself if you need to. For providers without MCP, the last five preview screenshots of each agent are kept there too.
+- **What a page can send.** A page can load files from the HTTPS sites its code names, and can send them anything it shows, both during preview (from the host) and when shown (from your device). Turn off **Load files from other sites** to stop that loading.
+- **What that setting does not cover.** A shown page can still send data out by navigating its own frame or through WebRTC, even with the setting off. Paseo's frame cannot stop either. Do not treat a shown page as unable to reach the network. The preview is stricter: it refuses navigation, removes WebRTC from the page and connects only to the allowed sites.
+- **Previews and local networks.** The preview browser connects through a proxy that refuses loopback, private and other local addresses, including the networks the host is on, so a previewed page cannot read services there. A shown page runs on your device with the limits of Paseo's HTML frame, not this proxy.
+- **Files the tools read.** A page file must be an `.html` or `.htm` file that starts with `<!doctype html>` or `<html>`. Images are checked by their content, not their name. The tools are not limited to the agent's folder.
+- **Permissions.** `html_preview` runs without a prompt only when the files it reads are in the agent's folder or the system temp folder, and the page names no other site (or loading from other sites is off). `html_render` always goes through your provider's normal permission prompt. Codex and OpenCode send permission requests without the arguments, so the plugin cannot skip their prompts for either tool. Neither tool is declared read-only. What was seen:
+  - Claude in **Always ask** or **Accept file edits** asks each time a page is shown, offering only **Deny** and **Accept**. With permissions bypassed there are no prompts.
+  - Codex asks for both preview and render, and offers to allow them for the session or always.
+- **MCP server.** It listens on `127.0.0.1` only. Each agent gets its own secret address, and requests that come from a web page are refused. The port and secret are stored in the data directory. An agent's address stays valid after the agent is archived.
+
+## Tested and not tested
+
+Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window and at a phone width of 390 px, in light and dark themes.
+
+- **Claude (Sonnet 5.6).** It previewed a page with a script error, read the error and the screenshot, fixed it, previewed again and showed it. Asked only to explain monthly revenue and cost figures, it chose to show a chart page by itself in 2 of 2 runs. A one-line question got no page.
+- **Codex (gpt-6-luna).** Preview, screenshot and render work.
+- **Pi.** Preview worked, but it needed one nudge to show the page.
+- **Pages.** They stay after a reload (0 blank in 20 reloads). Controls, theme changes, full screen, images, links and quoting work.
+- **Edge cases.** Settings, bad paths, a missing page, script errors, a bad browser path, child and background agents, cancelling, and disabling the plugin during a preview.
+- **Automated tests.** See [Development](#development).
+
+Not tested: any iOS or Android device (including the **Open full screen to see the rest** control), the desktop app, macOS, Windows and OpenCode.
+
+## Development
+
+```bash
+npm install
+npm run typecheck
+npm test
+paseo plugin install /absolute/path/to/paseo-html-render
+paseo plugin reload paseo-html-render   # after editing
+```
+
+Browser tests are skipped when no Chrome or Chromium is found. Nine tests run the pages inside Paseo's frame script and are skipped unless `PASEO_SRC` points to a Paseo checkout:
+
+```bash
+PASEO_SRC=/path/to/paseo npm test
+```
+
+## Licence
+
+[MIT](LICENSE). Parts are adapted from T3 Code, also MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

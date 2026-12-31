@@ -1,0 +1,572 @@
+// Drives a headless Chrome over its debugging pipe. The approach, the Chrome flags and the console
+// handling are adapted from T3 Code's headlessChrome.ts (MIT). See THIRD_PARTY_NOTICES.md.
+import { type ChildProcess, spawn } from "node:child_process";
+import { constants } from "node:fs";
+import { access, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import type { Readable, Writable } from "node:stream";
+import { COLUMN_WIDTH } from "../shared/contract";
+import { type Network, startPublicProxy } from "./public-proxy";
+
+export interface ConsoleMessage {
+  level: "log" | "info" | "warning" | "error";
+  text: string;
+}
+
+const PAGE_ORIGIN = "http://paseo-page.localhost";
+const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
+const VIEWPORT_HEIGHT = 800;
+const MAX_CAPTURE_HEIGHT = 4000;
+const MAX_MESSAGES = 20;
+const MAX_MESSAGE_CHARS = 500;
+// Waiting for slow files must end well before the whole page's time limit. A measurement loads
+// three pages in turn on each of its tabs, so it waits less for each.
+const CAPTURE_LOAD_WAIT_MS = 10_000;
+const MEASURE_LOAD_WAIT_MS = 3_000;
+const PAGE_TIMEOUT_MS = 25_000;
+/** A full-size screenshot is well under this; a page that logs more than it fails its preview. */
+const MAX_CDP_MESSAGE_BYTES = 64 * 1024 * 1024;
+export const MEASURE_WIDTHS = [320, 360, 390, 430, 520, 640, 728, COLUMN_WIDTH, 1000];
+
+export class BrowserError extends Error {}
+
+const NAMES = [
+  "google-chrome",
+  "google-chrome-stable",
+  "chromium",
+  "chromium-browser",
+  "chrome",
+  "brave-browser",
+  "microsoft-edge",
+];
+
+async function isExecutable(file: string) {
+  return access(file, constants.X_OK).then(
+    async () => (await stat(file)).isFile(),
+    () => false,
+  );
+}
+
+async function playwrightBrowsers(): Promise<string[]> {
+  const root =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    (process.platform === "darwin"
+      ? path.join(homedir(), "Library/Caches/ms-playwright")
+      : process.platform === "win32"
+        ? path.join(process.env.LOCALAPPDATA ?? "", "ms-playwright")
+        : path.join(homedir(), ".cache/ms-playwright"));
+  const builds = (await readdir(root).catch(() => []))
+    .filter((name) => /^chromium-\d+$/.test(name))
+    .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
+  return builds.flatMap((build) =>
+    [
+      "chrome-linux64/chrome",
+      "chrome-linux/chrome",
+      "chrome-win64/chrome.exe",
+      "chrome-win/chrome.exe",
+      "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    ].map((file) => path.join(root, build, file)),
+  );
+}
+
+/** The browser the user set, or the first Chromium-based one on this machine. */
+export async function findBrowser(configured: string): Promise<string> {
+  const wanted = configured.trim() || process.env.CHROME_PATH?.trim();
+  if (wanted) {
+    if (await isExecutable(wanted)) return wanted;
+    throw new BrowserError(`The configured browser is not an executable file: ${wanted}`);
+  }
+  const candidates = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .flatMap((dir) => NAMES.map((name) => path.join(dir, name)));
+  if (process.platform === "darwin") {
+    for (const app of ["Google Chrome", "Chromium", "Brave Browser", "Microsoft Edge"]) {
+      candidates.push(`/Applications/${app}.app/Contents/MacOS/${app}`);
+    }
+  }
+  if (process.platform === "win32") {
+    candidates.length = 0;
+    for (const root of ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"]) {
+      const base = process.env[root];
+      if (!base) continue;
+      candidates.push(path.join(base, "Google/Chrome/Application/chrome.exe"));
+      candidates.push(path.join(base, "Microsoft/Edge/Application/msedge.exe"));
+    }
+  }
+  for (const file of [...candidates, ...(await playwrightBrowsers())]) {
+    if (await isExecutable(file)) return file;
+  }
+  throw new BrowserError("No Chrome or Chromium was found on the machine that runs Paseo.");
+}
+
+type Params = Record<string, unknown>;
+
+interface Message {
+  id?: number;
+  method?: string;
+  sessionId?: string;
+  params?: Params;
+  result?: Params;
+  error?: { message: string };
+}
+
+/** One browser process. Rejects everything pending when the process ends. */
+class Browser {
+  private nextId = 0;
+  private readonly pending = new Map<
+    number,
+    { resolve(value: Params): void; reject(error: Error): void }
+  >();
+  readonly listeners = new Map<string, (method: string, params: Params) => void>();
+  private ended: BrowserError | undefined;
+  private stderr = "";
+  private readonly closed: Promise<unknown>;
+  private fail!: (error: BrowserError) => void;
+  /** Rejects when the browser can no longer be used. */
+  readonly failed = new Promise<never>((_, reject) => {
+    this.fail = reject;
+  });
+
+  constructor(private readonly child: ChildProcess) {
+    this.failed.catch(() => {});
+    this.closed = new Promise((resolve) => child.once("close", resolve));
+    child.stderr?.on("data", (chunk: Buffer) => {
+      this.stderr = (this.stderr + chunk.toString()).slice(-1500);
+    });
+    let partial: Buffer[] = [];
+    let size = 0;
+    const output = child.stdio[4] as Readable;
+    output.on("data", (chunk: Buffer) => {
+      if (this.ended) return;
+      try {
+        let start = 0;
+        for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, start)) {
+          partial.push(chunk.subarray(start, end));
+          this.receive(JSON.parse(Buffer.concat(partial).toString("utf8")) as Message);
+          partial = [];
+          size = 0;
+          start = end + 1;
+        }
+        if (start < chunk.length) {
+          partial.push(chunk.subarray(start));
+          size += chunk.length - start;
+        }
+        if (size > MAX_CDP_MESSAGE_BYTES) {
+          partial = [];
+          this.end("The page produced too much output, such as a huge console message.");
+        }
+      } catch (error) {
+        partial = [];
+        this.end(`The browser sent something unreadable: ${(error as Error).message}`);
+      }
+    });
+    (child.stdio[3] as Writable).on("error", () => {});
+    output.on("error", () => {});
+    child.once("error", (error) => this.end(`The browser could not start: ${error.message}`));
+    child.once("close", (code, signal) =>
+      this.end(
+        `The browser exited (${signal ?? `code ${code}`}). ${this.stderr.trim().split("\n").slice(-4).join("\n")}`.trim(),
+      ),
+    );
+  }
+
+  private end(message: string) {
+    this.ended ??= new BrowserError(message);
+    this.fail(this.ended);
+    for (const { reject } of this.pending.values()) reject(this.ended);
+    this.pending.clear();
+  }
+
+  private receive(message: Message) {
+    if (message.id !== undefined) {
+      const waiter = this.pending.get(message.id);
+      this.pending.delete(message.id);
+      if (message.error) waiter?.reject(new BrowserError(message.error.message));
+      else waiter?.resolve(message.result ?? {});
+    } else if (message.sessionId && message.method) {
+      this.listeners.get(message.sessionId)?.(message.method, message.params ?? {});
+    }
+  }
+
+  send(method: string, params: Params = {}, sessionId?: string): Promise<Params> {
+    if (this.ended) return Promise.reject(this.ended);
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      (this.child.stdio[3] as Writable).write(
+        `${JSON.stringify({ id, method, params, sessionId })}\0`,
+      );
+    });
+  }
+
+  /** Kills the browser and whatever it started, such as the real browser behind a wrapper script. */
+  private kill() {
+    const { pid } = this.child;
+    if (!pid) return;
+    if (process.platform === "win32") {
+      spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" }).on("error", () => {});
+      return;
+    }
+    try {
+      // The whole process group.
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+
+  async close() {
+    if (!this.child.pid) return;
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        void this.closed.then(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    if (this.child.exitCode === null && this.child.signalCode === null) {
+      void this.send("Browser.close").catch(() => {});
+      await wait(2000);
+    }
+    this.kill();
+    // Anything that escaped the group could still hold the pipes open.
+    for (const stream of this.child.stdio) stream?.destroy();
+    await wait(2000);
+  }
+}
+
+interface RemoteObject {
+  type?: string;
+  value?: unknown;
+  description?: string;
+}
+
+const describe = (value: RemoteObject) =>
+  typeof value.value === "string"
+    ? value.value
+    : (value.description ?? (value.value === undefined ? value.type : JSON.stringify(value.value)));
+
+/** Fills `%s` style placeholders the way a console does; `%c` only styles, so it is dropped. */
+export function consoleText(args: RemoteObject[]): string {
+  const rest = [...args];
+  if (typeof rest[0]?.value !== "string") return rest.map(describe).join(" ");
+  const format = rest.shift()!.value as string;
+  const text = format.replace(/%([%sdifoOc])/g, (token, kind: string) => {
+    if (kind === "%") return "%";
+    if (rest.length === 0) return token;
+    const value = rest.shift()!;
+    return kind === "c" ? "" : String(describe(value));
+  });
+  return [text, ...rest.map(describe)].join(" ");
+}
+
+function readConsole(method: string, params: Params): ConsoleMessage | undefined {
+  if (method === "Runtime.consoleAPICalled") {
+    const type = String(params.type);
+    if (/^(?:clear|startGroup|startGroupCollapsed|endGroup|profile|profileEnd)$/.test(type)) return;
+    const level =
+      type === "error" || type === "assert"
+        ? "error"
+        : type === "warning" || type === "info"
+          ? type
+          : "log";
+    return { level, text: consoleText((params.args ?? []) as RemoteObject[]) };
+  }
+  if (method === "Runtime.exceptionThrown") {
+    const details = params.exceptionDetails as {
+      text: string;
+      lineNumber?: number;
+      exception?: RemoteObject;
+    };
+    const thrown = details.exception ? String(describe(details.exception)) : "";
+    return {
+      level: "error",
+      text: details.exception?.description ? thrown : `${details.text} ${thrown}`.trim(),
+    };
+  }
+  if (method === "Log.entryAdded") {
+    const entry = params.entry as { level: string; text: string; url?: string };
+    if (entry.level !== "error" && entry.level !== "warning") return;
+    const text = entry.url && !entry.url.startsWith(PAGE_URL) ? `${entry.text} ${entry.url}` : entry.text;
+    return { level: entry.level, text };
+  }
+  return undefined;
+}
+
+const SETTLE =
+  "document.fonts.ready.then(()=>new Promise((done)=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))))";
+const HEIGHT =
+  "(()=>{const root=document.documentElement;return root.scrollHeight>root.clientHeight?root.scrollHeight:root.getBoundingClientRect().height})()";
+
+async function openPage(browser: Browser, width: number, appearance: "light" | "dark", loadWaitMs: number) {
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+  const session = String(sessionId);
+  const messages: ConsoleMessage[] = [];
+  let omitted = 0;
+  let html = "";
+  let loaded = () => {};
+  const send = (method: string, params?: Params) => browser.send(method, params, session);
+  browser.listeners.set(session, (method, params) => {
+    if (method === "Page.loadEventFired") return loaded();
+    if (method === "Fetch.requestPaused") {
+      const { requestId, request } = params as { requestId: string; request: { url: string } };
+      const mine = request.url.split("#", 1)[0] === PAGE_URL;
+      void send(
+        mine ? "Fetch.fulfillRequest" : "Fetch.failRequest",
+        mine
+          ? {
+              requestId,
+              responseCode: 200,
+              // The same sandbox as Paseo's frame: scripts only, in an origin of its own.
+              responseHeaders: [
+                { name: "Content-Type", value: "text/html; charset=utf-8" },
+                { name: "Content-Security-Policy", value: "sandbox allow-scripts" },
+                { name: "Referrer-Policy", value: "no-referrer" },
+              ],
+              body: Buffer.from(html, "utf8").toString("base64"),
+            }
+          : // Aborting leaves the page on screen; other reasons replace it with an error page.
+            { requestId, errorReason: "Aborted" },
+      ).catch(() => {});
+      return;
+    }
+    const message = readConsole(method, params);
+    if (!message) return;
+    if (messages.length >= MAX_MESSAGES) {
+      omitted += 1;
+      return;
+    }
+    const text = message.text.replaceAll(PAGE_URL, "page.html");
+    messages.push({
+      level: message.level,
+      text: text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}…` : text,
+    });
+  });
+  await Promise.all([
+    send("Page.enable"),
+    send("Runtime.enable"),
+    send("Log.enable"),
+    send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: appearance }],
+    }),
+    // WebRTC could resolve names outside the proxy.
+    send("Page.addScriptToEvaluateOnNewDocument", {
+      source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+    }),
+    // Serves the page, and refuses every other document so the page cannot navigate away.
+    send("Fetch.enable", {
+      patterns: [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
+    }),
+    send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: VIEWPORT_HEIGHT,
+      deviceScaleFactor: 1,
+      mobile: false,
+    }),
+  ]);
+  return {
+    async load(document: string): Promise<number> {
+      html = document;
+      let timer: NodeJS.Timeout | undefined;
+      const done = new Promise<boolean>((resolve) => {
+        loaded = () => resolve(true);
+        timer = setTimeout(() => resolve(false), loadWaitMs);
+      });
+      const { errorText } = await send("Page.navigate", { url: PAGE_URL });
+      if (errorText) throw new BrowserError(`The page could not be opened: ${String(errorText)}`);
+      const complete = await done;
+      if (!complete) {
+        messages.push({
+          level: "warning",
+          text: `The page was still loading after ${loadWaitMs / 1000} seconds; a remote file may be slow or missing.`,
+        });
+        // A pending style sheet holds back every frame, so there would be nothing to screenshot.
+        await send("Page.stopLoading");
+      }
+      clearTimeout(timer);
+      await send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true });
+      const { result } = await send("Runtime.evaluate", { expression: HEIGHT, returnByValue: true });
+      return Math.max(1, Math.ceil(Number((result as RemoteObject).value) || 0));
+    },
+    async screenshot(height: number): Promise<Buffer> {
+      const { data } = await send("Page.captureScreenshot", {
+        format: "png",
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width, height, scale: 1 },
+      });
+      return Buffer.from(String(data), "base64");
+    },
+    messages: (): ConsoleMessage[] =>
+      omitted === 0
+        ? messages
+        : [...messages, { level: "warning", text: `${omitted} more console messages were omitted.` }],
+    async close() {
+      browser.listeners.delete(session);
+      await browser.send("Target.closeTarget", { targetId }).catch(() => {});
+    },
+  };
+}
+
+const MAX_BROWSERS = 2;
+let running = 0;
+const queue: Array<() => void> = [];
+/** Every preview and measurement not yet cleaned up. */
+const live = new Map<AbortController, Promise<unknown>>();
+
+/** Cancels all browser work and waits until no process or profile is left. */
+export async function stopBrowsers(): Promise<void> {
+  for (const controller of live.keys()) controller.abort();
+  await Promise.allSettled(live.values());
+}
+
+function withBrowser<T>(
+  executable: string,
+  signal: AbortSignal | undefined,
+  run: (browser: Browser) => Promise<T>,
+  network?: Network,
+): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  const work = useBrowser(executable, controller.signal, run, network).finally(() => {
+    signal?.removeEventListener("abort", cancel);
+    live.delete(controller);
+  });
+  live.set(controller, work);
+  return work;
+}
+
+async function useBrowser<T>(
+  executable: string,
+  signal: AbortSignal,
+  run: (browser: Browser) => Promise<T>,
+  network: Network | undefined,
+): Promise<T> {
+  if (running >= MAX_BROWSERS) await new Promise<void>((resolve) => queue.push(resolve));
+  else running += 1;
+  let profile: string | undefined;
+  let proxy: Awaited<ReturnType<typeof startPublicProxy>> | undefined;
+  let browser: Browser | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    if (signal.aborted) throw new BrowserError("The preview was cancelled.");
+    profile = await mkdtemp(path.join(tmpdir(), "paseo-html-render-"));
+    proxy = await startPublicProxy(network);
+    const child = spawn(
+      executable,
+      [
+        "--headless=new",
+        // A fresh profile must not wait on the OS keyring, which stalls navigation.
+        "--password-store=basic",
+        "--use-mock-keychain",
+        "--remote-debugging-pipe",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--block-new-web-contents",
+        `--proxy-server=socks5://127.0.0.1:${proxy.port}`,
+        // Names are resolved by the proxy alone, never looked up here.
+        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+        // Loopback would otherwise skip the proxy.
+        "--proxy-bypass-list=<-loopback>",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        ...(process.env.PASEO_HTML_RENDER_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
+        `--user-data-dir=${path.join(profile, "profile")}`,
+        "about:blank",
+      ],
+      {
+        stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+        // A process group of its own, so that all of it can be killed. Chrome still exits if this
+        // process dies, because its debugging pipe closes.
+        detached: process.platform !== "win32",
+      },
+    );
+    browser = new Browser(child);
+    const stopped = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new BrowserError(
+              `The page did not finish within ${PAGE_TIMEOUT_MS / 1000} seconds. A script may be stuck in an endless loop, or a remote file is very slow to load.`,
+            ),
+          ),
+        PAGE_TIMEOUT_MS,
+      );
+      abort = () => reject(new BrowserError("The preview was cancelled."));
+      signal.addEventListener("abort", abort, { once: true });
+      // It may have fired while the profile and proxy were being set up.
+      if (signal.aborted) abort();
+    });
+    return await Promise.race([run(browser), browser.failed, stopped]);
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal.removeEventListener("abort", abort);
+    await browser?.close();
+    proxy?.close();
+    if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    const next = queue.shift();
+    if (next) next();
+    else running -= 1;
+  }
+}
+
+export interface Capture {
+  png: Buffer;
+  contentHeight: number;
+  capturedHeight: number;
+  consoleMessages: ConsoleMessage[];
+}
+
+export function capturePage(input: {
+  executable: string;
+  html: string;
+  width: number;
+  appearance: "light" | "dark";
+  signal?: AbortSignal;
+  network?: Network;
+}): Promise<Capture> {
+  const run = async (browser: Browser) => {
+    const page = await openPage(browser, input.width, input.appearance, CAPTURE_LOAD_WAIT_MS);
+    const contentHeight = await page.load(input.html);
+    const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
+    const png = await page.screenshot(capturedHeight);
+    return { png, contentHeight, capturedHeight, consoleMessages: page.messages() };
+  };
+  return withBrowser(input.executable, input.signal, run, input.network);
+}
+
+/** Loads the page afresh at each width, since some pages only lay out while loading. */
+export function measurePage(input: {
+  executable: string;
+  html: string;
+  appearance: "light" | "dark";
+  signal?: AbortSignal;
+  network?: Network;
+}): Promise<{ heights: Array<[number, number]>; errors: string[] }> {
+  return withBrowser(input.executable, input.signal, async (browser) => {
+    const heights: Array<[number, number]> = [];
+    let errors: string[] = [];
+    const widths = [...MEASURE_WIDTHS];
+    await Promise.all(
+      Array.from({ length: 3 }, async () => {
+        for (let width = widths.pop(); width !== undefined; width = widths.pop()) {
+          const page = await openPage(browser, width, input.appearance, MEASURE_LOAD_WAIT_MS);
+          heights.push([width, await page.load(input.html)]);
+          const found = page.messages().filter(({ level }) => level === "error");
+          if (found.length > errors.length) errors = found.map(({ text }) => text);
+          await page.close();
+        }
+      }),
+    );
+    return { heights: heights.sort(([a], [b]) => a - b), errors };
+  }, input.network);
+}

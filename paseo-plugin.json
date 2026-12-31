@@ -1,0 +1,10 @@
+{
+  "id": "paseo-html-render",
+  "name": "HTML pages",
+  "description": "Agents show live, interactive HTML pages inline in the chat, and check them first.",
+  "media": ["assets/screenshot-wide.png", "assets/screenshot-phone.png"],
+  "requirements": {
+    "paseo": ">=0.23.0",
+    "app": ">=0.20.0"
+  }
+}
