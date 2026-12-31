@@ -94,8 +94,14 @@ function submit(form,button){
   submitting.add(form);
   try{
     if(!form.noValidate&&!(button&&button.formNoValidate)&&!form.reportValidity())return;
-    form.dispatchEvent(new SubmitEvent("submit",{bubbles:true,cancelable:true,submitter:button}));
+    if(form.dispatchEvent(new SubmitEvent("submit",{bubbles:true,cancelable:true,submitter:button})))closeDialog(form,button);
   }finally{submitting.delete(form)}
+}
+// Submitting a "dialog" form sends nothing anywhere: it closes the dialog the form is in.
+function closeDialog(form,button){
+  var method=button&&button.getAttribute("formmethod")||form.getAttribute("method"),dialog=form.closest("dialog");
+  if(!/^dialog$/i.test(method)||!dialog||!dialog.open||!form.isConnected)return;
+  if(button&&button.hasAttribute("value"))dialog.close(button.value);else dialog.close();
 }
 // Runs once the page's own handlers have, since they may cancel the press.
 function later(event,form,button){

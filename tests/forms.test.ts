@@ -122,3 +122,49 @@ describe.skipIf(!CHROME)("forms in a preview (needs Chrome or Chromium)", { time
     ]);
   });
 });
+
+// Each dialog is opened and its form submitted, then its state reported as "open:returnValue".
+const DIALOGS = `${PAGE_HEAD}<body>
+<dialog id="d"><form id="f" method="dialog"><input id="i"><button id="ok" value="yes">OK</button><button id="plain">Plain</button></form></dialog>
+<dialog id="e"><form><button id="by" formmethod="dialog" value="own">By button</button><button id="no" value="no">Not a dialog one</button></form></dialog>
+<script>
+function state(dialog,run){dialog.returnValue="";dialog.show();run();return dialog.open+":"+dialog.returnValue}
+var seen=[state(d,function(){ok.click()}),state(d,function(){f.requestSubmit()}),state(d,function(){plain.click()}),
+  state(e,function(){by.click()}),state(e,function(){no.click()})];
+e.close();
+d.addEventListener("submit",function(event){event.preventDefault()});
+seen.push(state(d,function(){ok.click()}));
+console.log(seen.join(" "));
+</script>`;
+
+describe.skipIf(!CHROME)("a dialog's form (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+  const expected = "false:yes false: false: false:own true: true:";
+
+  it("closes its dialog with the button's value, unless the submit is cancelled", async () => {
+    const { consoleMessages } = await capturePage({
+      executable: CHROME!,
+      width: 360,
+      appearance: "light",
+      html: previewDocument(DIALOGS, { resourceDomains: [], connectDomains: [] }),
+    });
+    expect(consoleMessages.map(({ text }) => text)).toEqual([expected]);
+  });
+
+  it.each(["allow-scripts", "allow-scripts allow-forms"])("does so for real presses, sandbox %s", async (sandbox) => {
+    const browser = await openBrowser();
+    try {
+      await browser.load(
+        framed(
+          `${PAGE_HEAD}<body style="margin:0"><dialog open style="margin:0;padding:0;border:0"><form method="dialog">
+<button value="yes" style="position:absolute;left:0;top:0;width:100px;height:30px">OK</button></form></dialog>
+<script>document.querySelector("dialog").addEventListener("close",function(){parent.postMessage(this.returnValue,"*")})</script>`,
+          { sandbox },
+        ),
+      );
+      await browser.click(20, 10);
+      expect(await browser.evaluate("got")).toEqual(["yes"]);
+    } finally {
+      await browser.close();
+    }
+  });
+});
