@@ -3,6 +3,7 @@
 // styles and boxes (images, gradients, overlaps, SVG text, animations) is left alone.
 import { themeVariables } from "../shared/theme";
 import type { ViewerTheme } from "../shared/contract";
+import { evaluateAlone, type Send } from "./isolated";
 
 export interface FaintText {
   /** The worst first, at most MAX_ENTRIES. */
@@ -18,9 +19,7 @@ const MAX_ENTRIES = 5;
 const MAX_SNIPPET = 40;
 const MAX_ELEMENTS = 4000;
 const PAGE_BUDGET_MS = 1000;
-const CHECK_TIMEOUT_MS = 3000;
 
-/** Runs in a world of its own, so the page's scripts cannot have changed what it calls. */
 const CHECK = String.raw`(function(pageColor,surfaces){
 "use strict";
 var end=performance.now()+${PAGE_BUDGET_MS};
@@ -179,26 +178,9 @@ function validate(value: unknown): FaintText | undefined {
   return good ? { elements, more: more!, surfaceColor } : undefined;
 }
 
-type Send = (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
-
-/** Never fails and never takes long: a page that cannot be checked has nothing found in it. */
 export async function findFaintText(send: Send, theme: ViewerTheme): Promise<FaintText | undefined> {
   const variables = themeVariables(theme);
   const surfaces = ["--muted", "--secondary", "--card", "--popover", "--border"].map((name) => variables[name]!);
-  const check = async () => {
-    const { frameTree } = (await send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
-    const { executionContextId } = await send("Page.createIsolatedWorld", { frameId: frameTree.frame.id });
-    const { result } = await send("Runtime.evaluate", {
-      expression: `${CHECK}(${JSON.stringify(variables["--background"])},${JSON.stringify(surfaces)})`,
-      contextId: executionContextId,
-      returnByValue: true,
-      timeout: CHECK_TIMEOUT_MS - 1000,
-    });
-    return validate((result as { value?: unknown } | undefined)?.value);
-  };
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), CHECK_TIMEOUT_MS);
-  });
-  return Promise.race([check().catch(() => undefined), late]).finally(() => clearTimeout(timer));
+  const expression = `${CHECK}(${JSON.stringify(variables["--background"])},${JSON.stringify(surfaces)})`;
+  return validate(await evaluateAlone(send, expression));
 }

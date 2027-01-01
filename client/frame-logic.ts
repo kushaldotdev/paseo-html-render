@@ -132,16 +132,33 @@ export function createImageAssembly<T>() {
   };
 }
 
-/** The next zoom level of the full-screen view, `by` steps of 25% away, from 50% to 200%. */
-export const zoomBy = (zoom: number, by: number) => Math.max(0.5, Math.min(2, zoom + by * 0.25));
+/** How wide a page is laid out in desktop view, as on a laptop. */
+export const DESKTOP_WIDTH = 1280;
 
-/** A spot in a page shown at `zoom`, as the app's own coordinates. */
-export const atZoom = <T extends { top: number; bottom: number; left: number }>(spot: T, zoom: number): T => ({
+/** Whether a screen is narrow enough to offer desktop view, as a phone's is either way up. */
+export const offersDesktopView = (width: number, compact: boolean) =>
+  width < DESKTOP_WIDTH && (compact || width < 700);
+
+/** How much a desktop view is shrunk to fit a frame of this width. */
+export const desktopScale = (width: number) => (width > 0 && width < DESKTOP_WIDTH ? width / DESKTOP_WIDTH : 1);
+
+/** A spot in a page shrunk by `scale`, as the app's own coordinates. */
+export const atScale = <T extends { top: number; bottom: number; left: number }>(spot: T, scale: number): T => ({
   ...spot,
-  top: spot.top * zoom,
-  bottom: spot.bottom * zoom,
-  left: spot.left * zoom,
+  top: spot.top * scale,
+  bottom: spot.bottom * scale,
+  left: spot.left * scale,
 });
+
+/**
+ * The next zoom level of the full-screen view, `by` steps away: 25% each, from 50% to 200%. A pinch
+ * can go further, and no step then moves the other way. In desktop view 100% fits the width, and
+ * the steps are 50% each up to 400%, about where text has its usual size on a phone.
+ */
+export const zoomBy = (zoom: number, by: number, desktop = false) => {
+  const next = Math.max(desktop ? 1 : 0.5, Math.min(desktop ? 4 : 2, zoom + by * (desktop ? 0.5 : 0.25)));
+  return by > 0 ? Math.max(zoom, next) : next;
+};
 
 /** Keeps `size` inside `room`, with a small margin. */
 export const clamp = (at: number, size: number, room: number) =>

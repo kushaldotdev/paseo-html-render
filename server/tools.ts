@@ -15,8 +15,9 @@ import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
 import { BrowserError, type Capture, capturePage, findBrowser, measurePage } from "./browser";
 import { PAGE_HEAD, previewDocument } from "./page-script";
 import type { FaintText } from "./faint-text";
+import type { OwnBox } from "./own-box";
 import { PageError, type PageStore, preparePage, readSource } from "./pages";
-import { onlyOrigins } from "./public-proxy";
+import { previewNetwork, withImageOrigins } from "./public-proxy";
 
 const source = {
   path: z.string().optional().describe("Absolute path to a full .html document. Preferred."),
@@ -51,7 +52,7 @@ export const renderInput = z.object({
 export const PREVIEW_DESCRIPTION = [
   "Check an HTML page before html_render. Returns a screenshot, contentHeight and console output. If calling from code, print the text block with text() and pass any image block to image(); text() on the whole result hides the screenshot. The preview is for checking: it does not show the page, though the user may see this call and its screenshot in the chat.",
   "Self-contained: inline <style> and <script>. Local images by absolute path are embedded; other local files are not.",
-  "HTTPS files load from any site the page names (add <link rel=preconnect href> for a site that only another file names).",
+  "HTTPS files load from any site the page names (add <link rel=preconnect href> for a site that only another file names); images may redirect elsewhere.",
   "No storage, popups, iframes or navigation. Forms send nothing; submit handlers run. vh, vb and vmax are rejected.",
   "Theme and layout rules are in html_render.",
 ].join(" ");
@@ -129,7 +130,7 @@ export async function previewPage(
     width: input.width,
     appearance,
     theme,
-    network: onlyOrigins(page.origins.connectDomains),
+    network: previewNetwork(page.origins.connectDomains),
     signal,
   });
   return {
@@ -146,6 +147,11 @@ const faintAdvice = ({ surfaceColor }: FaintText) =>
     ? " --muted, --card, --popover, --secondary and --border are not text colours; grey text is --muted-foreground."
     : "";
 
+const boxNote = ({ background, padding }: OwnBox) => {
+  const what = [background ? "a background of its own" : "", padding ? "side padding" : ""];
+  return `The page draws its own outer box (${what.filter(Boolean).join(" and ")}). Remove that from html, body and the outer element so the page sits on the chat like the reply text, unless the user asked for this look.`;
+};
+
 export function previewSummary(result: PreviewResult): string {
   return JSON.stringify({
     width: result.width,
@@ -155,6 +161,7 @@ export function previewSummary(result: PreviewResult): string {
       ? { screenshotStopsAt: result.capturedHeight }
       : {}),
     consoleMessages: result.consoleMessages,
+    ...(result.ownBox ? { layout: boxNote(result.ownBox) } : {}),
     ...(result.unreadableText
       ? {
           unreadableText: {
@@ -197,7 +204,7 @@ export async function renderPage(
         html: previewDocument(themed(page.html, theme), page.origins),
         appearance: theme.appearance,
         theme,
-        network: onlyOrigins(page.origins.connectDomains),
+        network: previewNetwork(page.origins.connectDomains),
         signal,
       }).catch((error: unknown) =>
         failed(error, "Run html_preview on it, fix what is wrong and show it again."),
@@ -211,7 +218,8 @@ export async function renderPage(
   stopIfCancelled();
   const pageId = await deps.store.save({
     html: page.html,
-    resourceDomains: page.origins.resourceDomains,
+    // With the sites images redirected to, or the frame would block them.
+    resourceDomains: withImageOrigins(page.origins.resourceDomains, measured?.imageOrigins ?? []),
     connectDomains: page.origins.connectDomains,
   });
   const fit = (height: number) =>

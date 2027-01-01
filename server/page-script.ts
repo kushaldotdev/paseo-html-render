@@ -3,9 +3,10 @@
 // THIRD_PARTY_NOTICES.md.
 // It talks to client/page.tsx through `window.parent`, which Paseo provides on every platform.
 import { IMAGE_CHUNK, MAX_GALLERY, MAX_IMAGE_SRC } from "../shared/image-transfer";
+import { ZOOM_SCRIPT } from "../shared/zoom-script";
 
 const BASE_CSS = `
-html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
+html{box-sizing:border-box;padding:8px 0;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
 html::-webkit-scrollbar{display:none}
 body{margin:0}
 :where(a[href]){color:var(--link)}
@@ -19,6 +20,12 @@ const SCRIPT = String.raw`(function(){
 "use strict";
 var sheet=document.getElementById("phr-theme");
 function post(type,data){try{window.parent.postMessage({phr:type,data:data},"*")}catch(e){}}
+${ZOOM_SCRIPT}
+// A gesture's level goes to the app's header, and a selection has moved.
+function zoomed(level,gesture){
+  if(gesture)post("zoom",{level:level});
+  if(shown)report(true);
+}
 
 function address(image){return image.currentSrc||image.src}
 function openable(image){var src=address(image);return src.length<=${MAX_IMAGE_SRC}&&/^(https:\/\/|data:image\/)/i.test(src)}
@@ -161,7 +168,7 @@ function report(moved){
   post("selection",data);
 }
 document.addEventListener("selectionchange",function(){if(!pending){pending=true;requestAnimationFrame(report)}});
-// A reflow, as on zooming, moves the selected text without changing the selection.
+// A reflow moves the selected text without changing the selection.
 // Debounced, since a screenshot resizes the page and back.
 window.addEventListener("resize",function(){clearTimeout(settled);if(shown)settled=setTimeout(function(){report(true)},100)});
 
@@ -202,17 +209,20 @@ window.open=function(){return null};
 /**
  * The document the preview browser loads. It enforces the rules Paseo's HtmlFrame documents: the
  * same content policy, in-memory storage and no popups, so a blocked request fails here first.
+ * Except that a page naming any site may load images from every HTTPS site, to follow redirects;
+ * measuring then adds where they came from to the shown page's sites.
  */
 export function previewDocument(
   html: string,
   origins: { resourceDomains: string[]; connectDomains: string[] },
 ): string {
   const extra = origins.resourceDomains.map((origin) => ` ${origin}`).join("");
+  const anyImages = origins.resourceDomains.length + origins.connectDomains.length > 0 ? " https:" : "";
   const policy = [
     "default-src 'none'",
     `script-src 'unsafe-inline' 'unsafe-eval' blob:${extra}`,
     `style-src 'unsafe-inline'${extra}`,
-    `img-src data: blob:${extra}`,
+    `img-src data: blob:${extra}${anyImages}`,
     `font-src data:${extra}`,
     `media-src data: blob:${extra}`,
     `connect-src ${origins.connectDomains.join(" ") || "'none'"}`,

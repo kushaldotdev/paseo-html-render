@@ -7,7 +7,7 @@ import { MAX_FIT_HEIGHT, MAX_HEIGHT, MIN_HEIGHT } from "../shared/contract";
 import { imageDocument } from "../shared/image-document";
 import { DEFAULT_THEMES, themeCss, withTheme } from "../shared/theme";
 import {
-  atZoom,
+  atScale,
   clamp,
   createGalleryRequests,
   createImageAssembly,
@@ -15,6 +15,8 @@ import {
   createPromptGate,
   createTapGate,
   createThemeSync,
+  DESKTOP_WIDTH,
+  desktopScale,
   placeNear,
 } from "./frame-logic";
 import { quote, readPageMessage } from "./messages";
@@ -219,7 +221,9 @@ export function PageFrame({
   theme,
   height,
   fill,
-  zoom = 1,
+  zoom,
+  onZoom,
+  desktop,
   onImage,
   onEscape,
   onQuoted,
@@ -234,8 +238,14 @@ export function PageFrame({
   /** Starting height. Leave out with `fill`. */
   height?: number;
   fill?: boolean;
-  /** How much a filling page is enlarged. It is laid out that much narrower, so it reflows. */
-  zoom?: number;
+  /**
+   * The level of a filling page, which magnifies itself. `asked` counts the levels chosen in the
+   * app, as against those the page reports from a pinch.
+   */
+  zoom?: { level: number; asked: number };
+  onZoom?(level: number): void;
+  /** Lays a filling page out as wide as on a laptop, and shrinks it to fit. */
+  desktop?: boolean;
   /** `moved` marks an image asked for from the viewer, to show only if that is still open. */
   onImage(image: PageImage, moved?: boolean): void;
   onEscape?(): void;
@@ -282,6 +292,13 @@ export function PageFrame({
   const reload = useReload(pageId);
 
   useEffect(() => themes.sync(css));
+  const scale = fill && desktop ? desktopScale(size.width) : 1;
+  // Turns pinching on, so only full screen sends it. Also sent once loaded.
+  const sendZoom = () => {
+    // In desktop view 100% fits the width, and there is nothing below it.
+    if (fill && zoom) frame.current?.postMessage({ phr: "zoom", level: zoom.level, min: desktop ? 1 : 0.5 });
+  };
+  useEffect(sendZoom, [zoom?.asked, desktop]);
   useEffect(() => holdScrollPosition(wrapper.current), []);
 
   const styles = useMemo(() => frameStyles(theme), [theme]);
@@ -329,8 +346,8 @@ export function PageFrame({
 
   function onMessage(value: unknown) {
     const message = readPageMessage(value);
-    // The page reports spots in its own pixels, which `zoom` enlarges.
-    const spot = (y?: number) => (y === undefined ? undefined : y * zoom);
+    // The page reports spots in its own pixels, which desktop view shrinks.
+    const spot = (y?: number) => (y === undefined ? undefined : y * scale);
     if (message?.phr === "link") {
       // A page can ask for a link nobody pressed, so the user always sees where it goes.
       prompt({ kind: "link", url: message.data.url, y: spot(message.data.y) }, touched());
@@ -351,7 +368,9 @@ export function PageFrame({
     } else if (message?.phr === "escape") {
       onEscape?.();
     } else if (message?.phr === "selection") {
-      setSelection(message.data.text ? atZoom(message.data, zoom) : undefined);
+      setSelection(message.data.text ? atScale(message.data, scale) : undefined);
+    } else if (message?.phr === "zoom") {
+      if (fill) onZoom?.(message.data.level);
     }
   }
 
@@ -370,20 +389,22 @@ export function PageFrame({
         onTouchStart={({ nativeEvent }) => tap.start(nativeEvent.pageX, nativeEvent.pageY, Date.now())}
         onTouchEnd={({ nativeEvent }) => tap.end(nativeEvent.pageX, nativeEvent.pageY, Date.now())}
       >
-        {/* Scaling a smaller or larger frame reflows the page without loading it again. */}
+        {/* Always there, so that switching views resizes the frame and does not load it again. */}
         <View
           style={
-            fill
+            scale < 1
               ? {
                   position: "absolute",
                   left: 0,
                   top: 0,
-                  width: `${100 / zoom}%`,
-                  height: `${100 / zoom}%`,
-                  transform: [{ scale: zoom }],
+                  width: DESKTOP_WIDTH,
+                  height: size.height / scale,
+                  transform: [{ scale }],
                   transformOrigin: "top left",
                 }
-              : undefined
+              : fill
+                ? { flex: 1, minHeight: 0 }
+                : undefined
           }
         >
           <HtmlFrame
@@ -395,6 +416,7 @@ export function PageFrame({
             onLoad={() => {
               reload.onReady();
               themes.loaded(css);
+              sendZoom();
             }}
             onContentHeight={({ height: content }) => {
               if (fill) return;
@@ -412,7 +434,7 @@ export function PageFrame({
       </View>
       {/* Android may not scroll a page inside the chat. */}
       {cut && onExpand ? (
-        <Pressable accessibilityRole="button" style={[styles.button, { paddingHorizontal: 8 }]} onPress={onExpand}>
+        <Pressable accessibilityRole="button" style={[styles.button, { paddingHorizontal: 0 }]} onPress={onExpand}>
           <Text style={styles.text}>Open full screen to see the rest</Text>
         </Pressable>
       ) : null}

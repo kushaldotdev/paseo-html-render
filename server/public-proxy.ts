@@ -4,6 +4,7 @@
 import { lookup } from "node:dns/promises";
 import * as net from "node:net";
 import { networkInterfaces } from "node:os";
+import { MAX_ORIGINS } from "./markup";
 
 const LOCAL = new net.BlockList();
 for (const [network, prefix] of [
@@ -54,9 +55,12 @@ export function isLocalAddress(address: string, family: number): boolean {
 export interface Network {
   /** Which names and ports may be asked for at all. */
   allow?(host: string, port: number): boolean;
-  // The other two are replaced only by tests, which have no public servers to reach.
+  /** Told of each image the page asks for, and of each place that redirects it to. */
+  image?(url: string): void;
+  // The rest are replaced only by tests, which have no public servers to reach.
   resolve?(host: string): Promise<Array<{ address: string; family: number }>>;
   isLocal?(address: string, family: number): boolean;
+  upstreamPort?(port: number): number;
 }
 
 /**
@@ -77,6 +81,52 @@ export function onlyOrigins(origins: readonly string[]): Network {
       ),
   };
 }
+
+/**
+ * A preview's network. A page that names no site reaches nothing. One that names any may also reach,
+ * over HTTPS, the hosts its images come from, since they may redirect anywhere. Only a request for
+ * an image opens a host: not a preconnect hint, and nothing the browser sends for itself. The
+ * content policy holds everything but images to the named sites.
+ */
+export function previewNetwork(origins: readonly string[]): Network {
+  const named = onlyOrigins(origins);
+  if (origins.length === 0) return named;
+  const images = new Set<string>();
+  return {
+    allow: (host, port) => named.allow!(host, port) || (port === 443 && images.has(host)),
+    image(url) {
+      const { protocol, hostname } = new URL(url);
+      if (protocol === "https:") images.add(hostname);
+    },
+  };
+}
+
+/**
+ * The named sites, then the HTTPS sites images came from that they do not cover, as far as Paseo's
+ * frame takes them: host names only, and 32 in all.
+ */
+export function withImageOrigins(named: readonly string[], seen: readonly string[]): string[] {
+  const { allow } = onlyOrigins(named);
+  const all = new Set(named);
+  for (const origin of seen) {
+    if (all.size >= MAX_ORIGINS) break;
+    const url = FRAME_ORIGIN.test(origin) ? parse(origin) : undefined;
+    if (url?.origin === origin && !allow!(url.hostname, Number(url.port || 443))) all.add(origin);
+  }
+  return [...all];
+}
+
+function parse(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+// At least two labels, the last not a number, so no IP addresses and no bare machine names.
+const FRAME_ORIGIN =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+(?::|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9]\d{0,4})?$/;
 
 /** Checked addresses only; connecting to them, not the name, prevents DNS rebinding. */
 async function publicAddresses(
@@ -146,7 +196,7 @@ export async function startPublicProxy(network: Network = {}): Promise<{ port: n
         const upstream = track(
           net.connect({
             host: request.host,
-            port: request.port,
+            port: network.upstreamPort?.(request.port) ?? request.port,
             autoSelectFamily: true,
             lookup: (_host, options, callback) =>
               options.all

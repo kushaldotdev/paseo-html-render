@@ -29,7 +29,14 @@ function press(image: { src: string; alt?: string }) {
   const document = { getElementById: () => ({}), addEventListener() {} };
   class Element {}
   const script = /<script>([\s\S]*)<\/script>/.exec(PAGE_HEAD)![1]!;
-  new Function("window", "document", "Element", "HTMLElement", script)(window, document, Element, Element);
+  // The script also listens through the bare global, which in a page is the window's own.
+  new Function("window", "document", "Element", "HTMLElement", "addEventListener", script)(
+    window,
+    document,
+    Element,
+    Element,
+    window.addEventListener,
+  );
   const target = {
     tagName: "IMG",
     title: "",

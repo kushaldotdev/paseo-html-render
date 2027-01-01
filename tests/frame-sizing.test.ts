@@ -105,11 +105,11 @@ ${before}${head}<body>${CHART}<script>setTimeout(function(){console.log(JSON.str
 
 describe.skipIf(!CHROME)("a page framed before it has a layout (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
   it("is told to resize once it has one", async () => {
-    expect(await widths(NO_LAYOUT_YET)).toEqual([0, 344]);
+    expect(await widths(NO_LAYOUT_YET)).toEqual([0, 360]);
   });
 
   it("gets no resize when it starts with one", async () => {
-    expect(await widths("")).toEqual([344]);
+    expect(await widths("")).toEqual([360]);
   });
 });
 

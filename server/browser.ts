@@ -9,6 +9,7 @@ import type { Readable, Writable } from "node:stream";
 import { COLUMN_WIDTH, type ViewerTheme } from "../shared/contract";
 import { DEFAULT_THEMES } from "../shared/theme";
 import { type FaintText, findFaintText } from "./faint-text";
+import { findOwnBox, type OwnBox } from "./own-box";
 import { type Network, startPublicProxy } from "./public-proxy";
 
 export interface ConsoleMessage {
@@ -306,7 +307,42 @@ const SETTLE =
 const HEIGHT =
   "(()=>{const root=document.documentElement;return root.scrollHeight>root.clientHeight?root.scrollHeight:root.getBoundingClientRect().height})()";
 
-async function openPage(browser: Browser, width: number, appearance: "light" | "dark", loadWaitMs: number) {
+const MAX_IMAGE_REQUESTS = 500;
+
+/** Notes the HTTPS origins that served images, with those that redirected to them. */
+function imageOrigins(into: Set<string>) {
+  const chains = new Map<string, string[]>();
+  return (method: string, params: Params) => {
+    const { requestId, type, request, response } = params as {
+      requestId: string;
+      type?: string;
+      request?: { url: string };
+      response?: { status: number };
+    };
+    if (type !== "Image") return;
+    if (method === "Network.requestWillBeSent") {
+      // A redirect is sent again under the same ID.
+      const chain = chains.get(requestId);
+      if (chain) chain.push(request!.url);
+      else if (chains.size < MAX_IMAGE_REQUESTS) chains.set(requestId, [request!.url]);
+    } else if (method === "Network.responseReceived" && response!.status < 400) {
+      for (const url of chains.get(requestId) ?? []) {
+        if (url.startsWith("https:")) into.add(new URL(url).origin);
+      }
+    }
+  };
+}
+
+async function openPage(
+  browser: Browser,
+  width: number,
+  appearance: "light" | "dark",
+  loadWaitMs: number,
+  /** Told of each image request, if the page's images may load from anywhere. */
+  onImage?: (url: string) => void,
+  /** Filled with where images came from, if given. */
+  images?: Set<string>,
+) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const session = String(sessionId);
@@ -316,10 +352,22 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
   let html = "";
   let loaded = () => {};
   const send = (method: string, params?: Params) => browser.send(method, params, session);
+  const noteImage = images && imageOrigins(images);
   browser.listeners.set(session, (method, params) => {
+    if (method.startsWith("Network.")) return noteImage?.(method, params);
     if (method === "Page.loadEventFired") return loaded();
     if (method === "Fetch.requestPaused") {
-      const { requestId, request } = params as { requestId: string; request: { url: string } };
+      const { requestId, request, resourceType } = params as {
+        requestId: string;
+        request: { url: string };
+        resourceType: string;
+      };
+      // Paused so that the proxy hears of the host before the browser connects to it.
+      if (onImage && resourceType === "Image" && request.url.startsWith("https:")) {
+        onImage(request.url);
+        void send("Fetch.continueRequest", { requestId }).catch(() => {});
+        return;
+      }
       const mine = request.url.split("#", 1)[0] === PAGE_URL;
       void send(
         mine ? "Fetch.fulfillRequest" : "Fetch.failRequest",
@@ -356,6 +404,7 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
   await Promise.all([
     send("Page.enable"),
     send("Runtime.enable"),
+    ...(images ? [send("Network.enable")] : []),
     send("Log.enable"),
     send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-color-scheme", value: appearance }],
@@ -366,7 +415,11 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
     }),
     // Serves the page, and refuses every other document so the page cannot navigate away.
     send("Fetch.enable", {
-      patterns: [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
+      patterns: [
+        { urlPattern: `${PAGE_ORIGIN}/*` },
+        { urlPattern: "*", resourceType: "Document" },
+        ...(onImage ? [{ urlPattern: "https://*", resourceType: "Image" }] : []),
+      ],
     }),
     send("Emulation.setDeviceMetricsOverride", {
       width,
@@ -416,6 +469,7 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
       return Buffer.from(String(data), "base64");
     },
     faintText: (theme: ViewerTheme) => findFaintText(send, theme),
+    ownBox: (theme: ViewerTheme) => findOwnBox(send, theme),
     messages: (): ConsoleMessage[] =>
       omitted === 0
         ? messages
@@ -540,6 +594,7 @@ export interface Capture {
   capturedHeight: number;
   consoleMessages: ConsoleMessage[];
   unreadableText?: FaintText;
+  ownBox?: OwnBox;
 }
 
 export function capturePage(input: {
@@ -553,14 +608,17 @@ export function capturePage(input: {
   network?: Network;
 }): Promise<Capture> {
   const run = async (browser: Browser) => {
-    const page = await openPage(browser, input.width, input.appearance, CAPTURE_LOAD_WAIT_MS);
+    const onImage = input.network?.image;
+    const page = await openPage(browser, input.width, input.appearance, CAPTURE_LOAD_WAIT_MS, onImage);
     const contentHeight = await page.load(input.html);
     const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
     const png = await page.screenshot(capturedHeight);
     const consoleMessages = page.messages();
     // After the screenshot, which it therefore cannot affect.
-    const unreadableText = await page.faintText(input.theme ?? DEFAULT_THEMES[input.appearance]);
-    return { png, contentHeight, capturedHeight, consoleMessages, unreadableText };
+    const theme = input.theme ?? DEFAULT_THEMES[input.appearance];
+    const unreadableText = await page.faintText(theme);
+    const ownBox = await page.ownBox(theme);
+    return { png, contentHeight, capturedHeight, consoleMessages, unreadableText, ownBox };
   };
   return withBrowser(input.executable, input.signal, run, input.network);
 }
@@ -573,16 +631,23 @@ export function measurePage(input: {
   theme?: ViewerTheme;
   signal?: AbortSignal;
   network?: Network;
-}): Promise<{ heights: Array<[number, number]>; errors: string[]; unreadableText?: FaintText }> {
+}): Promise<{
+  heights: Array<[number, number]>;
+  errors: string[];
+  unreadableText?: FaintText;
+  /** HTTPS origins that images came from, at any width. */
+  imageOrigins: string[];
+}> {
   return withBrowser(input.executable, input.signal, async (browser) => {
     const heights: Array<[number, number]> = [];
     let errors: string[] = [];
     let unreadableText: FaintText | undefined;
+    const images = new Set<string>();
     const widths = [...MEASURE_WIDTHS];
     await Promise.all(
       Array.from({ length: 3 }, async () => {
         for (let width = widths.pop(); width !== undefined; width = widths.pop()) {
-          const page = await openPage(browser, width, input.appearance, MEASURE_LOAD_WAIT_MS);
+          const page = await openPage(browser, width, input.appearance, MEASURE_LOAD_WAIT_MS, input.network?.image, images);
           heights.push([width, await page.load(input.html)]);
           const found = page.messages().filter(({ level }) => level === "error");
           if (found.length > errors.length) errors = found.map(({ text }) => text);
@@ -594,6 +659,6 @@ export function measurePage(input: {
         }
       }),
     );
-    return { heights: heights.sort(([a], [b]) => a - b), errors, unreadableText };
+    return { heights: heights.sort(([a], [b]) => a - b), errors, unreadableText, imageOrigins: [...images] };
   }, input.network);
 }

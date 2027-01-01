@@ -8,7 +8,7 @@ What you get, as in T3 Code:
 
 - The agent previews its page, sees a screenshot and any errors, and can fix them first.
 - Live, interactive pages inline in the chat, fitted to their content and following your app theme.
-- Full screen with zoom, and previous and next for a page's images.
+- Full screen with pinch and button zoom, and previous and next for a page's images.
 - Select text to quote it in your message, or to ask about it in a side chat.
 
 Some things differ and a few are missing, mostly because of what Paseo allows plugins to do. See [Compared with T3 Code](#compared-with-t3-code). Inspired by T3 Code, with parts adapted from its MIT-licensed source. Not affiliated with or endorsed by T3 Code.
@@ -32,10 +32,12 @@ Installing makes open agents reopen before their next prompt, so that they get t
 ## How it works
 
 1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output, and is told of any text too faint to read, such as a background colour used for text. `html_render` checks for that too. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, but the tool rows are, and with Claude and Codex the screenshot is too, while the agent works. With Paseo's Chat display set to **Collapse turns** (the default), they fold into one line when the agent finishes with a text reply; open that line to see them again. A plugin cannot hide them.
-2. **Fix.** The agent corrects what looks wrong or logs errors.
+2. **Fix.** The agent corrects what looks wrong or logs errors. The preview also points out a page that draws its own background or side padding around everything, so that it can sit on the chat like the reply text instead.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
-A shown page follows your theme, fits its height to its content and can be opened full screen, where you can zoom from 50% to 200%. The page reflows at each level.
+A shown page follows your theme, fits its height to its content and can be opened full screen.
+
+In full screen, zooming in magnifies the page, as with a photo: its layout stays as it is and you pan in both directions. Pinch with a touchpad or two fingers (up to 400%), or use the buttons (up to 200%); pressing the percentage goes back to 100%. Below 100% the page gets wider and holds more. On a phone, a **Desktop view** button lays the page out 1280 px wide, as on a laptop, and shrinks it to fit; there 100% is the fitted width, and zooming goes to 400%. The image viewer zooms by pinching too. A pinch over a page in the chat does not zoom the page. A part of a page that handles the wheel or touches itself, such as a map, keeps them.
 
 - Selecting text offers **Quote in message** and **Ask in side chat**.
 - A link asks before it opens, and so does `window.open` with a web address. A prompt stays as it is until you answer it. Once a page has asked, whether about a link or an image, only a new press in it brings a question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
@@ -50,6 +52,7 @@ A page can use:
 - CSS variables from your theme, such as `--background`, `--foreground`, `--card`, `--primary`, `--chart-1` to `--chart-6` and `--font-mono`.
 - Inline styles and scripts.
 - HTTPS files from the sites its code names, up to 32 sites.
+- HTTPS images that redirect to another site, if the page names at least one site. The preview follows them, and `html_render` adds the sites they came from to the page's own, within the same 32.
 - Local images by absolute path (PNG, JPEG, GIF, WebP, AVIF, SVG, BMP, ICO). They are copied into the page.
 
 A page cannot use:
@@ -65,6 +68,8 @@ Known limits:
 
 - If a shown page grows twice by the same amount within about 300 ms, its frame can stay too short and clip it.
 - A page that resizes itself in its own `resize` handler behaves unpredictably.
+- A redirected image can still be blank in the chat: one added after the page loaded, one that took over 3 seconds while the page was measured, one that a phone picks in another size from `srcset`, or one that redirects to a different site each time.
+- While a page is magnified, anything it places with `position: fixed` moves with the page instead of staying in the view, and a tooltip it places from pointer coordinates can appear in the wrong spot. A drawing on a canvas gets blurry as it is enlarged.
 - Chrome can run a shown page before it has a layout, so every width reads 0. Such a page gets one `resize` once it has loaded and has a width. A script that sizes a drawing from a width only once, with no `resize` listener or `ResizeObserver`, can still come up empty.
 - Viewport units set from a script are not rejected.
 - The check for faint text is not an accessibility audit: it flags only contrast under 2:1, and leaves out SVG text, text over images, gradients or other elements, and text that is animating.
@@ -104,7 +109,7 @@ Changes to who gets the tools apply when an agent's session next opens. If previ
 | Ready-made components and reply buttons | Yes | No |
 | HTML on phones | `app` blocks do not run in the mobile app, which asks you to open them on desktop | Built to run there; not yet tried on a phone |
 | Network access for HTML | None, so an `app` block cannot load or send anything that way | HTTPS sites the page names; can be turned off |
-| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 763 characters (estimate: 190 tokens), plus two tool definitions of about 2,800 (estimate: 710 tokens) |
+| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 763 characters (estimate: 190 tokens), plus two tool definitions of about 2,900 (estimate: 720 tokens) |
 | Instructions about plain Markdown | Use a `ui` block instead of a Markdown table, and Steps instead of a numbered list when explaining how something works | Do not use a page for short answers or simple tables |
 | Agent sees a picture before showing | No; its optional check returns text errors | Yes, with `html_preview`, when Chrome is available |
 
@@ -120,9 +125,9 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Interactive page inline, fitted to its content | Supported |
 | Theme variables that follow the app theme | Supported |
 | Quote (cite) selected text | Different: a plain quote, with no link back to the page |
-| Full screen | Supported, with zoom |
+| Full screen | Supported, with zoom that magnifies, by buttons or pinch |
 | Local images and file paths | Different: T3 allows them only in full-access threads. Here any agent can name them, and Paseo's permission rules apply. |
-| Remote files | Different: T3 loads remote URLs as they are. Here only HTTPS sites the page names, and you can block them. |
+| Remote files | Different: T3 loads remote URLs as they are. Here HTTPS sites the page names, plus wherever their images redirect to, and you can block them. |
 | Plain `http` files | Not supported |
 | Forms | Different: submit handlers run, but nothing is sent |
 | Popups and downloads | Different: `window.open` with a web address asks first. Other popups and downloads are not supported; T3's web chat has no downloads either. |
@@ -133,7 +138,7 @@ T3 Code's `html_preview` and `html_render` inspired this plugin, and parts of it
 | Find in chat includes page text | Not supported |
 | Installs Chrome for previews | Not supported: install it yourself |
 
-T3 Code also opens links without asking and lets a page load from any site. Here a link always asks first, and a page loads only from the HTTPS sites it names.
+T3 Code also opens links without asking and lets a page load from any site. Here a link always asks first, and a page loads from the HTTPS sites it names and those its images redirect to.
 
 Paseo's experimental GPUI desktop app cannot show HTML frames. It shows a line saying they are not available in place of the page ([getpaseo/paseo#15438](https://github.com/getpaseo/paseo/issues/15438), open when checked).
 
@@ -141,6 +146,8 @@ Paseo's experimental GPUI desktop app cannot show HTML frames. It shows a line s
 
 - **Storage.** Each shown page, with its embedded images, is saved on the host in the plugin's data directory (`plugin-data/paseo-html-render` in the Paseo home directory). The plugin never deletes these pages, and Paseo keeps the directory when a plugin is removed. Delete it yourself if you need to. For providers without MCP, the last five preview screenshots of each agent are kept there too.
 - **What a page can send.** A page can load files from the HTTPS sites its code names, and can send them anything it shows, both during preview (from the host) and when shown (from your device). Turn off **Load files from other sites** to stop that loading.
+- **Images reach further.** So that redirects work, once a page names any site, the preview (and the measuring done by `html_render`) loads images from any public HTTPS site, including ones the page's script builds an address for. Such a page can therefore send data to any site during the preview. Scripts, styles, fonts and requests stay with the named sites. A page that names no site gets no network at all, and that is what lets `html_preview` run without a prompt.
+- **Redirect sites are trusted like named ones.** The sites images came from while `html_render` measured the page are saved with it, and Paseo's frame has one list for everything: the shown page may load scripts, styles, fonts and media from them too, not only images. It cannot send requests to them from script (`fetch`).
 - **What that setting does not cover.** A shown page can still send data out by navigating its own frame or through WebRTC, even with the setting off. Paseo's frame cannot stop either. Do not treat a shown page as unable to reach the network. The preview is stricter: it refuses navigation, removes WebRTC from the page and connects only to the allowed sites.
 - **Side chats.** **Ask in side chat** sends the selected text, your question and up to about 100,000 characters of the conversation to your provider as a new chat, and only when you press Send. A page chooses what a selection says, so the box shows all of the quote first.
 - **Previews and local networks.** The preview browser connects through a proxy that refuses loopback, private and other local addresses, including the networks the host is on, so a previewed page cannot read services there. A shown page runs on your device with the limits of Paseo's HTML frame, not this proxy.
@@ -159,11 +166,13 @@ Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window an
 - **Pi.** Preview worked, but it needed one nudge to show the page.
 - **Pages.** They stay after a reload. A chart that some reloads left blank in 0.1.0 (56 of 90) was drawn in all 100 reloads since the fix. Controls, theme changes, full screen, images, links and quoting work.
 - **Edge cases.** Settings, bad paths, a missing page, script errors, a bad browser path, child and background agents, cancelling, and disabling the plugin during a preview.
-- **Zoom, forms, `window.open` and the image gallery.** At 1280 px and 390 px, in light and dark.
+- **Forms, `window.open` and the image gallery.** At 1280 px and 390 px, in light and dark.
 - **Side chat.** Claude (Haiku 5.5) in the web app, at 1280 px and 390 px, in light and dark, from the chat and from full screen. The new chat answered from the earlier conversation, with the same model, thinking option, mode and workspace, while the original kept running. Not tried with other providers.
 - **Automated tests.** See [Development](#development).
 
-Not tested: any iOS or Android device (including the **Open full screen to see the rest** control), the desktop app, macOS, Windows and OpenCode.
+On a real Android phone, the owner looked at a page in the Paseo app and it displayed. Nothing more is known to work there.
+
+Not tested: pinch zoom or Desktop view on a real touchpad or phone (only in Chrome, with simulated input), Safari, any iOS device, the **Open full screen to see the rest** control, the desktop app, macOS, Windows and OpenCode.
 
 ## Development
 

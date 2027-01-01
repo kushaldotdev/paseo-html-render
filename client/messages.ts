@@ -1,6 +1,7 @@
 // startingHeight is adapted from T3 Code (MIT). See THIRD_PARTY_NOTICES.md.
 import { z } from "zod";
 import { MAX_GALLERY } from "../shared/image-transfer";
+import { MAX_ZOOM, MIN_ZOOM } from "../shared/zoom-script";
 
 /** What server/page-script.ts posts. Pages are untrusted, so anything else is ignored. */
 const messageSchema = z.discriminatedUnion("phr", [
@@ -46,6 +47,13 @@ const messageSchema = z.discriminatedUnion("phr", [
     }),
   }),
   z.object({ phr: z.literal("escape") }),
+  /** A pinch changed the level of the full-screen view. */
+  z.object({
+    phr: z.literal("zoom"),
+    data: z.object({
+      level: z.number().finite().transform((level) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level))),
+    }),
+  }),
 ]);
 export type PageMessage = z.output<typeof messageSchema>;
 

@@ -63,6 +63,7 @@ export async function openBrowser() {
     (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
   return {
     logs,
+    send,
     settle,
     evaluate,
     /** Loads a document, and empties the log. */

@@ -1,5 +1,10 @@
 // The full-screen image viewer's own page. It runs in a sandboxed frame, not in the app.
+import { ZOOM_SCRIPT } from "./zoom-script";
+
 const SCRIPT = `
+${ZOOM_SCRIPT}
+function zoomed(){}
+zoomEnable();
 document.addEventListener("click",function(){document.body.classList.toggle("full")});
 window.addEventListener("keydown",function(event){
   if(event.key==="Escape")window.parent.postMessage({phr:"escape"},"*");
