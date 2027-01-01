@@ -11,6 +11,7 @@ import { DEFAULT_THEMES, rgb, themeVariables } from "../shared/theme";
 import { type FaintText, findFaintText } from "./faint-text";
 import { findOwnBox, type OwnBox } from "./own-box";
 import { findPhoneProblems, phoneNotes } from "./phone-check";
+import { findWidthCap, WIDE_WIDTH, type WidthCap } from "./width-cap";
 import { type Network, startPublicProxy } from "./public-proxy";
 
 export interface ConsoleMessage {
@@ -485,6 +486,16 @@ async function openPage(
       await send("Emulation.setDefaultBackgroundColorOverride", { color: { r, g, b, a: 1 } });
     },
     phoneProblems: () => findPhoneProblems(send),
+    /** Widens the page and leaves it so, so it is looked at for nothing else afterwards. */
+    async widthCap() {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: WIDE_WIDTH,
+        height: VIEWPORT_HEIGHT,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      return findWidthCap(send);
+    },
     faintText: (theme: ViewerTheme) => findFaintText(send, theme),
     ownBox: (theme: ViewerTheme) => findOwnBox(send, theme),
     messages: (): ConsoleMessage[] =>
@@ -612,6 +623,8 @@ export interface Capture {
   consoleMessages: ConsoleMessage[];
   unreadableText?: FaintText;
   ownBox?: OwnBox;
+  /** The page stops short of a wide chat. */
+  widthCap?: WidthCap;
   phone?: PhoneCapture;
 }
 
@@ -631,7 +644,7 @@ export function capturePage(input: {
   executable: string;
   html: string;
   width: number;
-  /** Also checks the page at phone widths, at the same time. */
+  /** Also checks the page at phone widths, at the same time, and whether it fills a wide chat. */
   phone?: boolean;
   appearance: "light" | "dark";
   /** The theme the page was given, for its chat background. */
@@ -676,11 +689,14 @@ export function capturePage(input: {
       const contentHeight = await page.load(input.html);
       const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
       const png = await page.screenshot(capturedHeight);
-      const consoleMessages = page.messages();
+      // A copy, since what the page logs on being widened below is not of this preview.
+      const consoleMessages = [...page.messages()];
       // After the screenshot, which they therefore cannot affect.
       const unreadableText = await page.faintText(theme);
       const ownBox = await page.ownBox(theme);
-      return { png, contentHeight, capturedHeight, consoleMessages, unreadableText, ownBox };
+      // Last, since it resizes the page.
+      const widthCap = input.phone ? await page.widthCap() : undefined;
+      return { png, contentHeight, capturedHeight, consoleMessages, unreadableText, ownBox, widthCap };
     };
     const [shown, phone] = await Promise.all([
       desktop(),

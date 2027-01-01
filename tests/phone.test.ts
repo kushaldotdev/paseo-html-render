@@ -78,6 +78,67 @@ describe.skipIf(!CHROME)("the phone check (needs Chrome or Chromium)", () => {
     expect(found![1]).toBe("Errors only at 360 px: narrow phone");
   });
 
+  const sentence = "Persistent storage (<code>localStorage</code> is cleared each time the page reloads)";
+
+  it.concurrent("names a sentence that flex or grid splits into columns", async () => {
+    for (const display of ["flex", "grid;grid-template-columns:repeat(3,auto)"]) {
+      expect(await problems(`<ul><li style="display:${display};gap:8px">${sentence}</li></ul>`)).toEqual([
+        'At 360 and 320 px: flex or grid splits a sentence into columns (put it in one span): "Persistent storage ( localStorage is cle…"',
+      ]);
+    }
+  });
+
+  it.concurrent("leaves a sentence in one span, and labels beside icons and badges, alone", async () => {
+    const long = "a label long enough to wrap onto a second and a third line of a phone, without any doubt at all";
+    const row = (inner: string, style = "display:flex;gap:8px") => `<div style="${style}">${inner}</div>`;
+    const html = [
+      row(`<span>${sentence}</span>`),
+      row(sentence, "display:block"),
+      row(sentence, "display:flex;flex-direction:column"),
+      row(`<span>✓</span>${long}`),
+      row(`<b>New</b> ${long}`),
+      row(`${long} <small>3</small>`),
+      `<button style="display:flex;gap:8px"><i>★</i> Save</button>`,
+      // Split, but short enough to stay on one line.
+      row("Use <code>vh</code> units"),
+    ].join("");
+    expect(await problems(html)).toBeUndefined();
+  });
+
+  const text = "Some words that say what this part of the page is about, at a length a page has. ".repeat(3);
+  const sections = `<h2>One</h2><p>${text}</p><h2>Two</h2><p>${text}</p>`;
+  const cap = async (html: string, width?: number) => (await summary(html, width)).json.wideChat as string | undefined;
+
+  it.concurrent.each([
+    ["a wrapper", `<div id="deck" style="max-width:804px;margin:0 auto">${sections}</div>`, "div#deck stops at 804 px"],
+    ["a wrapper of a fixed width", `<main style="width:780px">${sections}</main>`, "main stops at 780 px"],
+    ["the body", `<style>body{max-width:900px;margin:auto}</style>${sections}`, "body stops at 900 px"],
+    ["a wrapper's wrapper", `<div class="page" style="max-width:1000px"><div>${sections}</div></div>`, "div.page stops at 1000 px"],
+    ["each section", `<section style="max-width:804px">${sections}</section><section style="max-width:804px">${sections}</section>`, "section stops at 804 px"],
+  ])("says when %s keeps the page from filling a wide chat", async (_, html, start) => {
+    expect(await cap(html)).toMatch(new RegExp(`^${start}, but the user's chat can be wider`));
+  });
+
+  it.concurrent.each([
+    ["a page that fills it", sections],
+    ["a readable paragraph", `<h2>One</h2><p style="max-width:700px">${text}</p><p>${text}</p>`],
+    ["a lone chart", `<div style="max-width:800px;margin:auto"><svg width="100%" height="300"><text y="20">${text}</text></svg></div>`],
+    ["a chart with its title", `<div style="max-width:800px;margin:auto"><h3>Sales</h3><svg width="100%" height="300"></svg><p>Per month.</p></div>`],
+    ["a mockup", `<div style="max-width:800px;margin:auto;border:1px solid var(--border)">${sections}</div>`],
+    ["a narrow widget", `<main style="max-width:420px;margin:auto">${sections}</main>`],
+    ["a fixed-width drawing in a page that fills", `<h2>One</h2><p>${text}</p><div style="width:800px;height:200px"></div>`],
+  ])("leaves %s alone", async (_, html) => {
+    expect(await cap(html)).toBeUndefined();
+  });
+
+  it.concurrent("does not look for a cap at a width that was asked for", async () => {
+    expect(await cap(`<main style="width:780px">${sections}</main>`, 804)).toBeUndefined();
+  });
+
+  it("tells the agent to fill the chat", () => {
+    expect(RENDER_DESCRIPTION).toContain("no max-width on body or the outer element");
+  });
+
   it("tells the agent where the page lands, before the closing line", async () => {
     const text = await renderPage("a", renderInput.parse({ title: "T", html: "<p>x</p>" }), toolDeps(dir).deps);
     expect(text.split("\n").at(-2)).toContain('say "below"');

@@ -1,9 +1,9 @@
-// What goes wrong at a phone's width: content that is cut off or needs sideways scrolling, and
-// table columns squeezed to a few letters. It names only what it is sure of.
+// What goes wrong at a phone's width: content that is cut off or needs sideways scrolling, table
+// columns squeezed to a few letters, and sentences split into columns. It names only what it is sure of.
 import { evaluateAlone, type Send } from "./isolated";
 
 export interface PhoneFinding {
-  kind: "page" | "scroll" | "cut" | "squeezed";
+  kind: "page" | "scroll" | "cut" | "split" | "squeezed";
   /** The start of the text of what is at fault, or its tag when it has none. */
   text: string;
   /** "page": how much wider than the screen. "scroll": how much shows. */
@@ -16,7 +16,7 @@ const MAX_ELEMENTS = 4000;
 const MAX_FINDINGS = 3;
 const MAX_SNIPPET = 40;
 const PAGE_BUDGET_MS = 500;
-const KINDS = ["page", "scroll", "cut", "squeezed"];
+const KINDS = ["page", "scroll", "cut", "split", "squeezed"];
 
 const CHECK = String.raw`(function(){
 "use strict";
@@ -117,6 +117,45 @@ for(var c=0;c<nodes.length&&cut.length<${MAX_FINDINGS}&&performance.now()<end;c+
   }catch(e){}
 }
 
+// A flex row or grid makes a column of each run of text and each element, so a sentence with code
+// or a link in it reads down several columns at once. Text on both sides of an element tells it from
+// an icon or badge beside a label.
+function lines(rects){
+  var tops=[];
+  rects.forEach(function(r){if(!tops.some(function(top){return Math.abs(top-r.top)<6}))tops.push(r.top)});
+  return tops.length;
+}
+for(var f=0;f<nodes.length&&performance.now()<end;f++){
+  try{
+    var flex=nodes[f],s=style(flex);
+    if(!/flex|grid/.test(s.display)||/column/.test(s.flexDirection)&&/flex/.test(s.display))continue;
+    var texts=0,inline=false,items=[];
+    for(var child=flex.firstChild;child&&items.length<40;child=child.nextSibling){
+      var rects=null;
+      if(child.nodeType===3&&child.data.trim()){
+        var run=document.createRange();run.selectNodeContents(child);
+        rects=Array.prototype.slice.call(run.getClientRects());texts++;
+      }else if(child.nodeType===1){
+        if(/^(a|abbr|b|code|em|i|kbd|mark|small|span|strong|sub|sup|u)$/.test(child.localName))inline=true;
+        rects=[child.getBoundingClientRect()];
+      }
+      if(!rects||!rects.length)continue;
+      var union=child.nodeType===1?rects[0]:null;
+      if(!union){var whole=document.createRange();whole.selectNodeContents(child);union=whole.getBoundingClientRect()}
+      items.push({box:union,text:child.nodeType===3,lines:child.nodeType===3?lines(rects):1});
+    }
+    if(texts<2||!inline||!visible(flex))continue;
+    var broken=items.some(function(a){
+      return a.text&&a.lines>1&&items.some(function(b){
+        return b!==a&&(b.box.left>=a.box.right-1||b.box.right<=a.box.left+1)&&Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.top,b.box.top)>4;
+      });
+    });
+    if(!broken)continue;
+    add("split",flex,0,0);
+    break;
+  }catch(e){}
+}
+
 // A narrow cell of prose broken into many short lines.
 for(var t=0;t<nodes.length&&performance.now()<end;t++){
   try{
@@ -151,6 +190,7 @@ function sentence({ kind, text, px, of }: PhoneFinding): string {
   if (kind === "page") return `the page is ${px} px wider than the screen, starting at ${what}`;
   if (kind === "scroll") return `needs sideways scrolling (${px} of ${of} px show): ${what}`;
   if (kind === "cut") return `text is cut off at the right: ${what}`;
+  if (kind === "split") return `flex or grid splits a sentence into columns (put it in one span): ${what}`;
   return `a table column is squeezed to a few letters a line: ${what}`;
 }
 

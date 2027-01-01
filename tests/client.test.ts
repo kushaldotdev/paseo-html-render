@@ -56,7 +56,8 @@ it("starts a frame at the taller of the two nearest samples", () => {
   expect(startingHeight(item, 640)).toBe(600);
   expect(startingHeight(item, 500)).toBe(900);
   expect(startingHeight(item, 700)).toBe(650);
-  expect(startingHeight(item, 2000)).toBe(500);
+  // Wider than every sample, as with the chat's full width.
+  expect(startingHeight(item, 2000)).toBe(650);
   expect(startingHeight({ height: 500, heights: [] }, 700)).toBe(500);
 });
 

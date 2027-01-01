@@ -61,11 +61,11 @@ export const PREVIEW_DESCRIPTION = [
 
 export const RENDER_DESCRIPTION = [
   "Show a finished, interactive HTML page (chart, diagram, mockup, comparison) inline in this chat. After it, always finish your reply with a short sentence, such as the main takeaway, without announcing, describing or repeating the page.",
-  `The frame is as wide as a reply (${COLUMN_WIDTH}px desktop, about 340px phones), on the chat background, and fits its height to the content. The page is shown below your reply. If you mention it, say "below".`,
-  `Design for the phone first: one column at 360px, then widen to ${COLUMN_WIDTH}px with auto-fit grids or min-width queries. On phones, turn tables with long text into stacked rows or cards, not sideways scrolling.`,
-  "Give html, body and the outer element no background (not even transparent; the chat's shows by itself), card, border, banner title or side padding.",
-  "Use fluid widths and give charts fixed pixel heights.",
-  "Charts sized by script must redraw on resize.",
+  `The frame is as wide as the chat (${COLUMN_WIDTH}px by default, wider if the user set that; about 340px on phones) and fits its height to the content. The page is shown below your reply. If you mention it, say "below".`,
+  "Fill the width: no max-width on body or the outer element (one on a paragraph is fine).",
+  "Design for the phone first: one column at 360px, wider with auto-fit grids or min-width queries. On phones, stack long-text tables as rows or cards and point arrows down between stacked steps. In a flex li, put the sentence in one span.",
+  "Give html, body and the outer element no background (the chat's shows), card, border, banner title or side padding.",
+  "Give charts fixed pixel heights; script-sized ones must redraw on resize.",
   "Use these CSS variables, not fixed colors, so the page follows the user's theme.",
   "Backgrounds: --background, --card, --popover, --muted, --secondary, --code-background.",
   "Text: --foreground; grey text is --muted-foreground, never --muted.",
@@ -188,6 +188,11 @@ export function previewSummary(result: PreviewResult): string {
     consoleMessages: result.consoleMessages,
     ...(result.phone ? { phone: phoneSummary(result) } : {}),
     ...(result.ownBox ? { layout: boxNote(result.ownBox) } : {}),
+    ...(result.widthCap
+      ? {
+          wideChat: `${result.widthCap.element} stops at ${result.widthCap.width} px, but the user's chat can be wider. Remove its max-width or width so the page fills the frame.`,
+        }
+      : {}),
     ...(result.unreadableText
       ? {
           hardToReadText: {

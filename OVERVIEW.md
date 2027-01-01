@@ -2,7 +2,7 @@ If you like how T3 Code shows HTML pages in the chat, this plugin brings that co
 
 What you get, as in T3 Code:
 
-- The agent previews its page, sees a screenshot and any errors, is told of text that is hard to read and of what goes wrong at a phone's width, and can fix them first.
+- The agent previews its page, sees a screenshot and any errors, is told of text that is hard to read, of what goes wrong at a phone's width, and of a page that stops short of a wide chat, and can fix them first.
 - Live, interactive pages inline in the chat, fitted to their content and following your app theme.
 - Full screen with pinch and button zoom, which magnifies like a photo, and previous and next for a page's images.
 - On phones, a Desktop view switch in full screen.

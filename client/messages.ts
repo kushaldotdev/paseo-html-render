@@ -70,13 +70,15 @@ export const quote = (text: string, truncated = false) =>
     .map((line) => `> ${line}`)
     .join("\n")}\n\n`;
 
-/** Frame height before the live page reports its own: the taller of the two nearest samples. */
+/** Frame height before the live page reports its own: the taller of the samples on either side. */
 export function startingHeight(
   item: { height: number; heights: ReadonlyArray<readonly [number, number]> },
   width: number,
 ): number {
   const above = item.heights.findIndex(([sample]) => sample >= width);
-  if (item.heights.length === 0 || above === -1) return item.height;
+  if (item.heights.length === 0) return item.height;
+  // Wider than every sample, as in a chat set to its full width: the widest is the nearest.
+  if (above === -1) return item.heights.at(-1)![1];
   const [sample, height] = item.heights[above]!;
   return sample === width || above === 0 ? height : Math.max(height, item.heights[above - 1]![1]);
 }
