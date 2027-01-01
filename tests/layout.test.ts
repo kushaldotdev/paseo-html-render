@@ -53,11 +53,11 @@ describe.skipIf(!CHROME)("a page that draws its own box (needs Chrome or Chromiu
     expect(result.ownBox).toEqual({ background: appearance === "dark", padding: true });
     const summary = { ...result, width: 728, appearance, missingImages: [], notes: [] };
     expect(JSON.parse(previewSummary(summary)).layout).toMatch(/own outer box.*side padding.*unless the user asked/);
-  }, 60_000);
+  });
 
   it.concurrent.each(APPEARANCES)("is not imagined when %s", async (appearance) => {
     for (const [name, body] of FINE) expect((await capture(body, appearance)).ownBox, name).toBeUndefined();
-  }, 60_000);
+  });
 
   it.concurrent.each([320, 360, 804])("has no side margins and nothing sideways at %i px", async (width) => {
     const { consoleMessages } = await capture(

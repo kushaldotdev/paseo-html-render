@@ -58,7 +58,7 @@ const PAGE = `<!doctype html>${PAGE_HEAD}<style>#grid{display:grid;grid-template
 <div id="map" style="position:absolute;left:0;top:130px;width:100px;height:60px;touch-action:none">map</div>
 <div style="height:1500px"></div>${PROBE}`;
 
-describe.skipIf(!CHROME)("zooming (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("zooming (needs Chrome or Chromium)", () => {
   let browser: TestBrowser;
   beforeAll(async () => {
     browser = await openBrowser();

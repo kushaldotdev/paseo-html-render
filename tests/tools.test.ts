@@ -15,7 +15,7 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 
 const preview = (input: object) => previewInput.parse(input);
 const render = (input: object) => renderInput.parse({ title: "T", ...input });
-const BACKGROUND = "<script>console.log(getComputedStyle(document.documentElement).backgroundColor)</script>";
+const BACKGROUND = "<script>console.log(getComputedStyle(document.documentElement).getPropertyValue('--background'))</script>";
 
 describe("without a browser", () => {
   it("refuses both tools when pages are off", async () => {
@@ -57,9 +57,9 @@ describe.skipIf(!CHROME)("with a browser (needs Chrome or Chromium)", () => {
     const { deps } = toolDeps(dir, {}, viewer);
     const mine = await previewPage(preview({ html: BACKGROUND }), deps);
     expect(mine).toMatchObject({ width: COLUMN_WIDTH, appearance: "light" });
-    expect(mine.consoleMessages[0]!.text).toBe("rgb(1, 2, 3)");
+    expect(mine.consoleMessages[0]!.text).toBe("#010203");
     const other = await previewPage(preview({ html: BACKGROUND, appearance: "dark" }), deps);
-    expect(other.consoleMessages[0]!.text).toBe("rgb(24, 27, 26)");
+    expect(other.consoleMessages[0]!.text).toBe("#181b1a");
     expect(JSON.parse(previewSummary(other))).toMatchObject({ width: COLUMN_WIDTH, appearance: "dark" });
   });
 
@@ -93,8 +93,11 @@ describe.skipIf(!CHROME)("with a browser (needs Chrome or Chromium)", () => {
     }
     const folder = path.join(previews, (await readdir(previews))[0]!);
     const files = await readdir(folder);
-    expect(files).toHaveLength(5);
-    expect(text).toContain(path.join(folder, files.sort().at(-1)!));
+    // Five previews, each a desktop and a phone screenshot.
+    expect(files).toHaveLength(10);
+    expect(files.filter((name) => name.endsWith("-phone.png"))).toHaveLength(5);
+    const [desktop, phone] = files.sort().slice(-2).sort((a, b) => a.length - b.length);
+    expect(text).toContain(`${path.join(folder, desktop!)} (desktop) and ${path.join(folder, phone!)} (phone)`);
   });
 });
 

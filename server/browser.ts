@@ -7,9 +7,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { COLUMN_WIDTH, type ViewerTheme } from "../shared/contract";
-import { DEFAULT_THEMES } from "../shared/theme";
+import { DEFAULT_THEMES, rgb, themeVariables } from "../shared/theme";
 import { type FaintText, findFaintText } from "./faint-text";
 import { findOwnBox, type OwnBox } from "./own-box";
+import { findPhoneProblems, phoneNotes } from "./phone-check";
 import { type Network, startPublicProxy } from "./public-proxy";
 
 export interface ConsoleMessage {
@@ -21,6 +22,10 @@ const PAGE_ORIGIN = "http://paseo-page.localhost";
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4000;
+/** A phone preview also loads the page at the first, and looks for overflow at both. */
+export const PHONE_WIDTHS = [360, 320] as const;
+// About 750 image tokens at 360 px, and short enough that models do not scale it down.
+export const MAX_PHONE_CAPTURE_HEIGHT = 1560;
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 500;
 // Waiting for slow files must end well before the whole page's time limit. A measurement loads
@@ -342,8 +347,13 @@ async function openPage(
   onImage?: (url: string) => void,
   /** Filled with where images came from, if given. */
   images?: Set<string>,
+  /**
+   * A window of its own, for a page looked at while others are: a tab behind another draws no
+   * frames, so it would never give up its screenshot. It costs some time.
+   */
+  newWindow = false,
 ) {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", newWindow });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const session = String(sessionId);
   const messages: ConsoleMessage[] = [];
@@ -468,6 +478,13 @@ async function openPage(
       });
       return Buffer.from(String(data), "base64");
     },
+    /** What shows behind a see-through page: in the app, the chat. */
+    async backdrop(theme: ViewerTheme) {
+      const [r, g, b] =
+        rgb(themeVariables(theme)["--background"]!) ?? rgb(DEFAULT_THEMES[appearance].colors.surface0)!;
+      await send("Emulation.setDefaultBackgroundColorOverride", { color: { r, g, b, a: 1 } });
+    },
+    phoneProblems: () => findPhoneProblems(send),
     faintText: (theme: ViewerTheme) => findFaintText(send, theme),
     ownBox: (theme: ViewerTheme) => findOwnBox(send, theme),
     messages: (): ConsoleMessage[] =>
@@ -595,30 +612,82 @@ export interface Capture {
   consoleMessages: ConsoleMessage[];
   unreadableText?: FaintText;
   ownBox?: OwnBox;
+  phone?: PhoneCapture;
+}
+
+export interface PhoneCapture {
+  /** Absent if the page could not be looked at there. */
+  png?: Buffer;
+  width: number;
+  contentHeight: number;
+  capturedHeight: number;
+  /** One line per thing wrong at a phone's width. */
+  problems: string[];
+  /** Errors logged at phone width, for the caller to compare with the others. */
+  errors: string[];
 }
 
 export function capturePage(input: {
   executable: string;
   html: string;
   width: number;
+  /** Also checks the page at phone widths, at the same time. */
+  phone?: boolean;
   appearance: "light" | "dark";
   /** The theme the page was given, for its chat background. */
   theme?: ViewerTheme;
   signal?: AbortSignal;
   network?: Network;
 }): Promise<Capture> {
-  const run = async (browser: Browser) => {
+  const theme = input.theme ?? DEFAULT_THEMES[input.appearance];
+  const open = async (browser: Browser, width: number, ownWindow = false) => {
     const onImage = input.network?.image;
-    const page = await openPage(browser, input.width, input.appearance, CAPTURE_LOAD_WAIT_MS, onImage);
-    const contentHeight = await page.load(input.html);
-    const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
-    const png = await page.screenshot(capturedHeight);
-    const consoleMessages = page.messages();
-    // After the screenshot, which it therefore cannot affect.
-    const theme = input.theme ?? DEFAULT_THEMES[input.appearance];
-    const unreadableText = await page.faintText(theme);
-    const ownBox = await page.ownBox(theme);
-    return { png, contentHeight, capturedHeight, consoleMessages, unreadableText, ownBox };
+    const page = await openPage(browser, width, input.appearance, CAPTURE_LOAD_WAIT_MS, onImage, undefined, ownWindow);
+    await page.backdrop(theme);
+    return page;
+  };
+  const atPhoneWidths = async (browser: Browser): Promise<PhoneCapture> => {
+    const [main, narrow] = await Promise.all(
+      PHONE_WIDTHS.map(async (width, index) => {
+        const page = await open(browser, width, true);
+        const contentHeight = await page.load(input.html);
+        const capturedHeight = Math.min(contentHeight, MAX_PHONE_CAPTURE_HEIGHT);
+        const png = index === 0 ? await page.screenshot(capturedHeight) : undefined;
+        const errors = page.messages().filter(({ level }) => level === "error");
+        const findings = await page.phoneProblems();
+        return { png, contentHeight, capturedHeight, findings, errors: errors.map(({ text }) => text) };
+      }),
+    );
+    return {
+      png: main!.png,
+      width: PHONE_WIDTHS[0],
+      contentHeight: main!.contentHeight,
+      capturedHeight: main!.capturedHeight,
+      problems: phoneNotes([
+        [PHONE_WIDTHS[0], main!.findings],
+        [PHONE_WIDTHS[1], narrow!.findings],
+      ]),
+      errors: main!.errors,
+    };
+  };
+  const run = async (browser: Browser) => {
+    const desktop = async () => {
+      const page = await open(browser, input.width);
+      const contentHeight = await page.load(input.html);
+      const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
+      const png = await page.screenshot(capturedHeight);
+      const consoleMessages = page.messages();
+      // After the screenshot, which they therefore cannot affect.
+      const unreadableText = await page.faintText(theme);
+      const ownBox = await page.ownBox(theme);
+      return { png, contentHeight, capturedHeight, consoleMessages, unreadableText, ownBox };
+    };
+    const [shown, phone] = await Promise.all([
+      desktop(),
+      // A page that fails only there keeps its desktop preview.
+      input.phone ? atPhoneWidths(browser).catch(() => undefined) : undefined,
+    ]);
+    return { ...shown, phone };
   };
   return withBrowser(input.executable, input.signal, run, input.network);
 }

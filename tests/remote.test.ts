@@ -47,7 +47,7 @@ describe.skipIf(!CHROME)("with remote content blocked (needs Chrome or Chromium)
     await previewPage(previewInput.parse({ html: '<img src="https://i.example.com/x.png">' }), deps);
     expect(proxies.at(-1)!.allow!("i.example.com", 443)).toBe(false);
     await rm(dir, { recursive: true, force: true });
-  }, 60_000);
+  });
 
   it("sends nothing out of the preview, by any route", async () => {
     const asked: string[] = [];
@@ -92,7 +92,7 @@ describe.skipIf(!CHROME)("with remote content blocked (needs Chrome or Chromium)
     expect({ asked, packets, connections }).toEqual({ asked: [], packets: 0, connections: 0 });
     udp.close();
     server.close();
-  }, 60_000);
+  });
 
   it("still looks up the sites a page is allowed", async () => {
     const asked: string[] = [];
@@ -112,7 +112,7 @@ describe.skipIf(!CHROME)("with remote content blocked (needs Chrome or Chromium)
       },
     });
     expect([...new Set(asked)].sort()).toEqual(["ok.example.com", "s.tile.example.com"]);
-  }, 60_000);
+  });
 });
 
 describe("as the plugin is wired", () => {

@@ -214,6 +214,49 @@ type Request = { y?: number } & (
 
 const pressGate = createPressGate();
 
+const FADE_STEPS = 8;
+const FADE_STEP = 6;
+
+/** Under a page cut short: the page fades into the chat, and a button opens all of it. */
+function SeeRest({ theme, styles, onPress }: { theme: PluginTheme; styles: Styles; onPress(): void }) {
+  return (
+    <View>
+      {/* Plugins get no gradient, so thin see-through strips stand in. Touches pass through. */}
+      <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: "100%" }}>
+        {Array.from({ length: FADE_STEPS }, (_, step) => (
+          <View
+            key={step}
+            style={{
+              height: FADE_STEP,
+              backgroundColor: theme.colors.surface0,
+              opacity: (step + 1) / FADE_STEPS,
+            }}
+          />
+        ))}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={[
+          styles.row,
+          {
+            justifyContent: "center",
+            minHeight: 48,
+            paddingHorizontal: 12,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface1,
+          },
+        ]}
+      >
+        <Icon name="Maximize2" size={16} color={theme.colors.foreground} />
+        <Text style={styles.text}>Open full screen to see the rest</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function PageFrame({
   pageId,
   page,
@@ -433,11 +476,7 @@ export function PageFrame({
         </View>
       </View>
       {/* Android may not scroll a page inside the chat. */}
-      {cut && onExpand ? (
-        <Pressable accessibilityRole="button" style={[styles.button, { paddingHorizontal: 0 }]} onPress={onExpand}>
-          <Text style={styles.text}>Open full screen to see the rest</Text>
-        </Pressable>
-      ) : null}
+      {cut && onExpand ? <SeeRest theme={theme} styles={styles} onPress={onExpand} /> : null}
       {selection ? (
         <QuoteButton
           agentId={agentId}

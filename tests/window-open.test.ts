@@ -20,7 +20,7 @@ results.push(window.open(),window.open(new URL("https://example.com/url"),"_blan
 parent.postMessage({results:results.filter(function(r){return r!==null}).length},"*");
 </script>`;
 
-describe.skipIf(!CHROME)("window.open (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("window.open (needs Chrome or Chromium)", () => {
   let browser: TestBrowser;
   beforeAll(async () => {
     browser = await openBrowser();

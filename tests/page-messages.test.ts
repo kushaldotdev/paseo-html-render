@@ -3,7 +3,7 @@ import { capturePage } from "../server/browser";
 import { PAGE_HEAD, previewDocument } from "../server/page-script";
 import { CHROME } from "./helpers";
 
-describe.skipIf(!CHROME)("what a shown page posts (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("what a shown page posts (needs Chrome or Chromium)", () => {
   it("says when the selection is cut", async () => {
     const { consoleMessages } = await capturePage({
       executable: CHROME!,

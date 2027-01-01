@@ -31,11 +31,11 @@ Installing makes open agents reopen before their next prompt, so that they get t
 
 ## How it works
 
-1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output, and is told of any text too faint to read, such as a background colour used for text. `html_render` checks for that too. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, but the tool rows are, and with Claude and Codex the screenshot is too, while the agent works. With Paseo's Chat display set to **Collapse turns** (the default), they fold into one line when the agent finishes with a text reply; open that line to see them again. A plugin cannot hide them.
+1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output, and is told of any text that is hard to read: under 3:1 contrast, or 2:1 for text of 18 px and up, such as a background or button colour used for small text. `html_render` checks for that too. Unless the agent asks for one width, the preview also loads the page at phone widths (360 px and 320 px) at the same time, and returns a second screenshot, up to 1560 px tall, with notes on what is wrong there: content cut off or needing sideways scrolling (code blocks aside), a table column squeezed to a few letters a line, errors only a phone gets, or a page taller than the 2000 px the Android chat shows. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, but the tool rows are, and with Claude and Codex the screenshot is too, while the agent works. With Paseo's Chat display set to **Collapse turns** (the default), they fold into one line when the agent finishes with a text reply; open that line to see them again. A plugin cannot hide them.
 2. **Fix.** The agent corrects what looks wrong or logs errors. The preview also points out a page that draws its own background or side padding around everything, so that it can sit on the chat like the reply text instead.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
-A shown page follows your theme, fits its height to its content and can be opened full screen.
+A shown page follows your theme, fits its height to its content and can be opened full screen. The chat shows behind it: a page needs no background of its own, and one that sets a background on `html` or `body` keeps it.
 
 In full screen, zooming in magnifies the page, as with a photo: its layout stays as it is and you pan in both directions. Pinch with a touchpad or two fingers (up to 400%), or use the buttons (up to 200%); pressing the percentage goes back to 100%. Below 100% the page gets wider and holds more. On a phone, a **Desktop view** button lays the page out 1280 px wide, as on a laptop, and shrinks it to fit; there 100% is the fitted width, and zooming goes to 400%. The image viewer zooms by pinching too. A pinch over a page in the chat does not zoom the page. A part of a page that handles the wheel or touches itself, such as a map, keeps them.
 
@@ -43,13 +43,13 @@ In full screen, zooming in magnifies the page, as with a photo: its layout stays
 - A link asks before it opens, and so does `window.open` with a web address. A prompt stays as it is until you answer it. Once a page has asked, whether about a link or an image, only a new press in it brings a question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
 - A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. A `method="dialog"` form closes its dialog. Nothing is sent.
 - Pressing an image opens it on its own. With several images on the page, buttons (and the arrow keys on web) go to the previous and next one. Images inside links and buttons are left out, and at most 100 are stepped through. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
-- In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, an **Open full screen to see the rest** control is there too.
+- In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, the page then fades out above an **Open full screen to see the rest** button.
 
-The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshot saved as a PNG file for the agent to open.
+The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshots saved as PNG files for the agent to open.
 
 A page can use:
 
-- CSS variables from your theme, such as `--background`, `--foreground`, `--card`, `--primary`, `--chart-1` to `--chart-6` and `--font-mono`.
+- CSS variables from your theme, such as `--background`, `--foreground`, `--card`, `--primary` (a fill), `--link` (the accent as text), `--chart-1` to `--chart-6` and `--font-mono`.
 - Inline styles and scripts.
 - HTTPS files from the sites its code names, up to 32 sites.
 - HTTPS images that redirect to another site, if the page names at least one site. The preview follows them, and `html_render` adds the sites they came from to the page's own, within the same 32.
@@ -72,7 +72,8 @@ Known limits:
 - While a page is magnified, anything it places with `position: fixed` moves with the page instead of staying in the view, and a tooltip it places from pointer coordinates can appear in the wrong spot. A drawing on a canvas gets blurry as it is enlarged.
 - Chrome can run a shown page before it has a layout, so every width reads 0. Such a page gets one `resize` once it has loaded and has a width. A script that sizes a drawing from a width only once, with no `resize` listener or `ResizeObserver`, can still come up empty.
 - Viewport units set from a script are not rejected.
-- The check for faint text is not an accessibility audit: it flags only contrast under 2:1, and leaves out SVG text, text over images, gradients or other elements, and text that is animating.
+- A page that sets its own `color-scheme` on `html` gets your theme's instead: the plugin needs the root's for the chat to show behind the page. One that set it there, such as `color-scheme: light` with its own white background, can get dark form controls in a dark theme, and `light-dark()` or system colours on `html` itself resolve as light.
+- The check for text that is hard to read is not an accessibility audit: it flags only contrast under 3:1 (2:1 from 18 px), and leaves out SVG text, text over images, gradients or other elements, and text that is animating.
 - Local image paths without quotes, as in `<img src=/path.png>`, are not copied into the page. Unquoted `url(...)` in CSS is.
 
 ## Side chat
@@ -109,7 +110,7 @@ Changes to who gets the tools apply when an agent's session next opens. If previ
 | Ready-made components and reply buttons | Yes | No |
 | HTML on phones | `app` blocks do not run in the mobile app, which asks you to open them on desktop | Built to run there; not yet tried on a phone |
 | Network access for HTML | None, so an `app` block cannot load or send anything that way | HTTPS sites the page names; can be turned off |
-| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 763 characters (estimate: 190 tokens), plus two tool definitions of about 2,900 (estimate: 720 tokens) |
+| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 763 characters (estimate: 190 tokens), plus two tool definitions of about 3,500 (estimate: 870 tokens) |
 | Instructions about plain Markdown | Use a `ui` block instead of a Markdown table, and Steps instead of a numbered list when explaining how something works | Do not use a page for short answers or simple tables |
 | Agent sees a picture before showing | No; its optional check returns text errors | Yes, with `html_preview`, when Chrome is available |
 
@@ -170,9 +171,9 @@ Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window an
 - **Side chat.** Claude (Haiku 5.5) in the web app, at 1280 px and 390 px, in light and dark, from the chat and from full screen. The new chat answered from the earlier conversation, with the same model, thinking option, mode and workspace, while the original kept running. Not tried with other providers.
 - **Automated tests.** See [Development](#development).
 
-On a real Android phone, the owner looked at a page in the Paseo app and it displayed. Nothing more is known to work there.
+On a real Android phone, the owner has confirmed that in the Paseo app pages display, their margins are right, and full screen, pinch zoom and **Desktop view** work.
 
-Not tested: pinch zoom or Desktop view on a real touchpad or phone (only in Chrome, with simulated input), Safari, any iOS device, the **Open full screen to see the rest** control, the desktop app, macOS, Windows and OpenCode.
+Not tested: pinch zoom on a real touchpad (only in Chrome, with simulated input), Safari, any iOS device, the **Open full screen to see the rest** button, the see-through page background of 0.2.3 on a phone, the desktop app, macOS, Windows and OpenCode.
 
 ## Development
 

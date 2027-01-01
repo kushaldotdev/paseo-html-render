@@ -14,6 +14,9 @@ function parseHex(value: string): Rgb | undefined {
 const toHex = (rgb: Rgb) =>
   `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("")}`;
 
+/** A hex colour's red, green and blue; undefined for other spellings. */
+export const rgb = (value: string): Rgb | undefined => parseHex(value);
+
 function luminance(rgb: Rgb): number {
   const [r, g, b] = rgb.map((value) => {
     const scaled = value / 255;
@@ -109,6 +112,12 @@ export function themeVariables({ appearance, colors: given }: ViewerTheme): Reco
     [`--${name}-foreground`]: readableOn(value, page, 4.5),
     [`--${name}-surface`]: mix(value, page, 0.14),
   });
+  // Links and coloured text also sit on cards, grey boxes and the accent's tint.
+  const tint = mix(colors.accent, page, 0.18);
+  const link = [page, colors.surface1, tint].reduce(
+    (color, background) => readableOn(color, background, 4.5),
+    colors.accent,
+  );
   return {
     "--background": page,
     "--foreground": colors.foreground,
@@ -126,9 +135,9 @@ export function themeVariables({ appearance, colors: given }: ViewerTheme): Reco
     "--primary": colors.accent,
     "--primary-foreground": colors.accentForeground,
     "--accent": accent,
-    "--link": readableOn(colors.accent, page, 4.5),
+    "--link": link,
     "--accent-foreground": colors.accentForeground,
-    "--accent-surface": mix(colors.accent, page, 0.18),
+    "--accent-surface": tint,
     "--accent-surface-foreground": colors.foreground,
     ...status("destructive", colors.statusDanger),
     ...status("warning", colors.statusWarning),
@@ -149,7 +158,8 @@ export function themeCss(theme: ViewerTheme): string {
   const declarations = Object.entries(themeVariables(theme))
     .map(([name, value]) => `${name}:${value};`)
     .join("");
-  return `:root{color-scheme:${theme.appearance};${declarations}}`;
+  // Not "color-scheme" here: PAGE_HEAD gives it to the body, and keeps the root's the frame's own.
+  return `:root{--phr-scheme:${theme.appearance};${declarations}}`;
 }
 
 /** Replaced in the page's first style sheet by whoever shows the page. */

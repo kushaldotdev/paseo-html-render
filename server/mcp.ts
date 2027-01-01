@@ -59,7 +59,10 @@ async function callTool(
       return {
         content: [
           { type: "text", text: previewSummary(result) },
-          { type: "image", data: result.png.toString("base64"), mimeType: "image/png" },
+          // The desktop screenshot, then the phone's.
+          ...[result.png, result.phone?.png].flatMap((png): Content[] =>
+            png ? [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }] : [],
+          ),
         ],
       };
     }

@@ -28,7 +28,7 @@ const profiles = async () => (await readdir(dir)).filter((name) => name.startsWi
 
 const LOOP = { html: "<script>for(;;);</script>", width: 360, appearance: "light" as const };
 
-describe.skipIf(!CHROME)("browser processes (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("browser processes (needs Chrome or Chromium)", () => {
   it("are all stopped, running or queued, when the plugin stops", async () => {
     const work = [1, 2, 3].map(() => capturePage({ ...LOOP, executable: CHROME! }));
     const results = Promise.allSettled(work);

@@ -106,5 +106,5 @@ describe.skipIf(!posix)("private files", () => {
     expect(await mode(path.dirname(first))).toBe(0o700);
     expect(await mode(previews)).toBe(0o700);
     expect(await readdir(previews)).toHaveLength(2);
-  }, 60_000);
+  });
 });

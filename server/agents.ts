@@ -47,6 +47,7 @@ export function agentAccess(
 }
 
 const KEPT_PREVIEWS = 5;
+const PREVIEW_FILE = /^(preview-\d+-[0-9a-f]+)(?:-phone)?\.png$/;
 
 /** For providers without MCP: the same tools, with the screenshot saved for the agent to open. */
 export function plainTools(dir: string, deps: ToolDeps): AgentToolDefinition[] {
@@ -54,7 +55,7 @@ export function plainTools(dir: string, deps: ToolDeps): AgentToolDefinition[] {
     defineAgentTool({
       name: "html_preview",
       title: "Preview HTML",
-      description: `${PREVIEW_DESCRIPTION} The screenshot is saved as a PNG file; open it to look at the page.`,
+      description: `${PREVIEW_DESCRIPTION} The screenshots are saved as PNG files; open them to look at the page.`,
       input: previewInput,
       async execute(input, { agent, signal }) {
         const result = await previewPage(input, deps, signal);
@@ -62,11 +63,24 @@ export function plainTools(dir: string, deps: ToolDeps): AgentToolDefinition[] {
         const folder = path.join(dir, createHash("sha256").update(agent.id).digest("hex").slice(0, 32));
         await privateDir(dir);
         await privateDir(folder);
-        const file = path.join(folder, `preview-${Date.now()}-${randomBytes(8).toString("hex")}.png`);
-        await writeFile(file, result.png, { mode: 0o600, flag: "wx" });
-        const old = (await readdir(folder)).filter((name) => /^preview-\d+-[0-9a-f]+\.png$/.test(name)).sort();
-        for (const name of old.slice(0, -KEPT_PREVIEWS)) await rm(path.join(folder, name), { force: true });
-        return { text: `${previewSummary(result)}\nScreenshot: ${file}. Open it before you render.` };
+        const name = `preview-${Date.now()}-${randomBytes(8).toString("hex")}`;
+        const save = async (file: string, png: Buffer) => {
+          await writeFile(file, png, { mode: 0o600, flag: "wx" });
+          return file;
+        };
+        const file = await save(path.join(folder, `${name}.png`), result.png);
+        const phone = result.phone?.png && (await save(path.join(folder, `${name}-phone.png`), result.phone.png));
+        // A preview's screenshots are kept or removed together.
+        const saved = (await readdir(folder)).filter((entry) => PREVIEW_FILE.test(entry));
+        const previews = [...new Set(saved.map((entry) => entry.replace(PREVIEW_FILE, "$1")))].sort();
+        const old = new Set(previews.slice(0, -KEPT_PREVIEWS));
+        for (const entry of saved) {
+          if (old.has(entry.replace(PREVIEW_FILE, "$1"))) await rm(path.join(folder, entry), { force: true });
+        }
+        const files = phone
+          ? `Screenshots: ${file} (desktop) and ${phone} (phone). Open both before you render.`
+          : `Screenshot: ${file}. Open it before you render.`;
+        return { text: `${previewSummary(result)}\n${files}` };
       },
     }),
     defineAgentTool({

@@ -40,7 +40,7 @@ ${img("blob:null/1", "blob", 90)}${img(small("two"), "two", 120).replace('src="'
 <img id="third" alt="three" style="position:absolute;left:0;top:150px;width:20px;height:20px">
 <script>third.src="data:image/png;base64,"+"A".repeat(${IMAGE_CHUNK * 2})</script>`;
 
-describe.skipIf(!CHROME)("an image gallery (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("an image gallery (needs Chrome or Chromium)", () => {
   let browser: TestBrowser;
   beforeAll(async () => {
     browser = await openBrowser();

@@ -34,7 +34,7 @@ beforeAll(async () => {
   const pageId = await new PageStore(path.join(dir, "pages")).save({ html: "", resourceDomains: [], connectDomains: [] });
   head = (await getPage!({ pageId })).html;
   await dispose();
-}, 60_000);
+});
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 // After a while, tells the host how tall the content is and how often the resize fix touched it.
@@ -74,7 +74,7 @@ it("serves the resize fix exactly once", () => {
   expect(head.match(/details-content/g)).toHaveLength(1);
 });
 
-describe.skipIf(!CHROME)("a resized frame (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("a resized frame (needs Chrome or Chromium)", () => {
   it("makes the page touch its body", async () => {
     const { touches } = await host("<p>x</p>", 'setTimeout(function(){frame.style.height="300px"},500)');
     expect(touches).toBeGreaterThan(0);
@@ -103,7 +103,7 @@ ${before}${head}<body>${CHART}<script>setTimeout(function(){console.log(JSON.str
   return JSON.parse(consoleMessages.at(-1)!.text) as number[];
 }
 
-describe.skipIf(!CHROME)("a page framed before it has a layout (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("a page framed before it has a layout (needs Chrome or Chromium)", () => {
   it("is told to resize once it has one", async () => {
     expect(await widths(NO_LAYOUT_YET)).toEqual([0, 360]);
   });
@@ -124,7 +124,7 @@ addEventListener("resize",function(){${run}});setTimeout(size,300)</script>`;
 const DETAILS = (open: string, script = "") =>
   `<p>x</p><details ${open}><summary>More</summary><div style="height:700px"></div></details><script>${script}</script>`;
 
-describe.skipIf(!CHROME || !bootstrap)("in Paseo's frame script (needs Chrome and PASEO_SRC)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME || !bootstrap)("in Paseo's frame script (needs Chrome and PASEO_SRC)", () => {
   it.concurrent("fits a page after two equal growths", async () => {
     const { frame, content } = await host(ROWS);
     expect(content).toBeGreaterThan(400);

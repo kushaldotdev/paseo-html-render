@@ -24,7 +24,7 @@ addEventListener("invalid",function(e){say("invalid "+e.target.id)},true);
 go.addEventListener("click",function(e){e.stopPropagation()});
 </script>`;
 
-describe.skipIf(!CHROME)("forms in a sandboxed page (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("forms in a sandboxed page (needs Chrome or Chromium)", () => {
   let browser: TestBrowser;
   beforeAll(async () => {
     browser = await openBrowser();
@@ -97,7 +97,7 @@ step("done",function(){});
 console.log(seen.join(", "));
 </script>`;
 
-describe.skipIf(!CHROME)("forms in a preview (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("forms in a preview (needs Chrome or Chromium)", () => {
   it("behaves as the shown page does, without a word in the console", async () => {
     const { consoleMessages } = await capturePage({
       executable: CHROME!,
@@ -137,7 +137,7 @@ seen.push(state(d,function(){ok.click()}));
 console.log(seen.join(" "));
 </script>`;
 
-describe.skipIf(!CHROME)("a dialog's form (needs Chrome or Chromium)", { timeout: 60_000 }, () => {
+describe.skipIf(!CHROME)("a dialog's form (needs Chrome or Chromium)", () => {
   const expected = "false:yes false: false: false:own true: true:";
 
   it("closes its dialog with the button's value, unless the submit is cancelled", async () => {

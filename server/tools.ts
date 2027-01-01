@@ -31,8 +31,10 @@ export const previewInput = z.object({
     .int()
     .min(240)
     .max(1600)
-    .default(COLUMN_WIDTH)
-    .describe(`CSS pixels. Default ${COLUMN_WIDTH}, a desktop reply. Use 360 for phones.`),
+    .optional()
+    .describe(
+      `CSS pixels. Leave out to check both a desktop reply (${COLUMN_WIDTH}) and phones (360, 320).`,
+    ),
   appearance: z
     .enum(["light", "dark"])
     .optional()
@@ -50,7 +52,7 @@ export const renderInput = z.object({
 });
 
 export const PREVIEW_DESCRIPTION = [
-  "Check an HTML page before html_render. Returns a screenshot, contentHeight and console output. If calling from code, print the text block with text() and pass any image block to image(); text() on the whole result hides the screenshot. The preview is for checking: it does not show the page, though the user may see this call and its screenshot in the chat.",
+  "Check an HTML page before html_render. Returns contentHeight, console output and screenshots: desktop, then a phone's (unless width is given), with what is wrong there. If calling from code, print the text block with text() and pass each image block to image(); text() on the whole result hides the screenshots. The preview is for checking: it does not show the page, though the user may see this call and its screenshots in the chat.",
   "Self-contained: inline <style> and <script>. Local images by absolute path are embedded; other local files are not.",
   "HTTPS files load from any site the page names (add <link rel=preconnect href> for a site that only another file names); images may redirect elsewhere.",
   "No storage, popups, iframes or navigation. Forms send nothing; submit handlers run. vh, vb and vmax are rejected.",
@@ -59,14 +61,15 @@ export const PREVIEW_DESCRIPTION = [
 
 export const RENDER_DESCRIPTION = [
   "Show a finished, interactive HTML page (chart, diagram, mockup, comparison) inline in this chat. After it, always finish your reply with a short sentence, such as the main takeaway, without announcing, describing or repeating the page.",
-  `The frame is as wide as a reply (${COLUMN_WIDTH}px desktop, about 360px phones), on the chat background, and fits its height to the content.`,
-  "Leave html, body and the outer element without background, card, border, banner title or side padding.",
-  "Use fluid widths, wrap wide tables in overflow-x:auto, and give charts fixed pixel heights.",
+  `The frame is as wide as a reply (${COLUMN_WIDTH}px desktop, about 340px phones), on the chat background, and fits its height to the content. The page is shown below your reply. If you mention it, say "below".`,
+  `Design for the phone first: one column at 360px, then widen to ${COLUMN_WIDTH}px with auto-fit grids or min-width queries. On phones, turn tables with long text into stacked rows or cards, not sideways scrolling.`,
+  "Give html, body and the outer element no background (not even transparent; the chat's shows by itself), card, border, banner title or side padding.",
+  "Use fluid widths and give charts fixed pixel heights.",
   "Charts sized by script must redraw on resize.",
   "Use these CSS variables, not fixed colors, so the page follows the user's theme.",
   "Backgrounds: --background, --card, --popover, --muted, --secondary, --code-background.",
   "Text: --foreground; grey text is --muted-foreground, never --muted.",
-  "Fills: --primary and --accent, with -foreground text on them.",
+  "Fills: --primary and --accent, with -foreground text on them; never text colours. Coloured text is --link or a status -foreground.",
   "--destructive, --warning, --success, --info: -foreground is text on the page or on their -surface tint, not on the fill.",
   "Also --accent-surface, --border, --ring, --chart-1 to --chart-6, --radius, --font-sans, --font-mono.",
 ].join(" ");
@@ -127,7 +130,8 @@ export async function previewPage(
   const capture = await capturePage({
     executable,
     html: previewDocument(themed(page.html, theme), page.origins),
-    width: input.width,
+    width: input.width ?? COLUMN_WIDTH,
+    phone: input.width === undefined,
     appearance,
     theme,
     network: previewNetwork(page.origins.connectDomains),
@@ -135,17 +139,38 @@ export async function previewPage(
   });
   return {
     ...capture,
-    width: input.width,
+    width: input.width ?? COLUMN_WIDTH,
     appearance,
     missingImages: page.missingImages,
     notes: page.notes,
   };
 }
 
-const faintAdvice = ({ surfaceColor }: FaintText) =>
-  surfaceColor
+const faintAdvice = ({ surfaceColor, fillColor }: FaintText) =>
+  (surfaceColor
     ? " --muted, --card, --popover, --secondary and --border are not text colours; grey text is --muted-foreground."
-    : "";
+    : "") + (fillColor ? " --primary and --accent are fills; coloured text is --link." : "");
+
+/** What the phone widths showed, with notes only when something is wrong. */
+function phoneSummary({ phone, consoleMessages }: PreviewResult) {
+  if (!phone) return undefined;
+  const { width, contentHeight, capturedHeight, errors } = phone;
+  const problems = [...phone.problems];
+  if (contentHeight > MAX_HEIGHT) {
+    problems.push(
+      `${contentHeight} px tall on a phone: the Android chat shows the first ${MAX_HEIGHT} px, then an "open full screen" button. Put what matters first, or make it shorter.`,
+    );
+  }
+  const seen = new Set(consoleMessages.map(({ text }) => text));
+  const only = errors.filter((text) => !seen.has(text)).slice(0, 3);
+  if (only.length > 0) problems.push(`Errors only at ${width} px: ${only.join(" | ")}`);
+  return {
+    width,
+    contentHeight,
+    ...(capturedHeight < contentHeight ? { screenshotStopsAt: capturedHeight } : {}),
+    ...(problems.length > 0 ? { problems } : {}),
+  };
+}
 
 const boxNote = ({ background, padding }: OwnBox) => {
   const what = [background ? "a background of its own" : "", padding ? "side padding" : ""];
@@ -161,11 +186,12 @@ export function previewSummary(result: PreviewResult): string {
       ? { screenshotStopsAt: result.capturedHeight }
       : {}),
     consoleMessages: result.consoleMessages,
+    ...(result.phone ? { phone: phoneSummary(result) } : {}),
     ...(result.ownBox ? { layout: boxNote(result.ownBox) } : {}),
     ...(result.unreadableText
       ? {
-          unreadableText: {
-            fix: `Too faint to read on its background. Fix before html_render.${faintAdvice(result.unreadableText)}`,
+          hardToReadText: {
+            fix: `Hard to read on its background. Fix before html_render.${faintAdvice(result.unreadableText)}`,
             elements: result.unreadableText.elements,
             ...(result.unreadableText.more > 0 ? { more: result.unreadableText.more } : {}),
           },
@@ -244,9 +270,10 @@ export async function renderPage(
       : []),
     ...(faint
       ? [
-          `Some text on the shown page is too faint to read. Fix it and show it again.${faintAdvice(faint)} ${JSON.stringify(faint.elements)}${faint.more > 0 ? ` and ${faint.more} more` : ""}`,
+          `Some text on the shown page is hard to read. Fix it and show it again.${faintAdvice(faint)} ${JSON.stringify(faint.elements)}${faint.more > 0 ? ` and ${faint.more} more` : ""}`,
         ]
       : []),
+    'The page is shown below your reply. If you mention it, say "below".',
     // Last, so every outcome ends on it. Without text in the reply, Paseo does not fold the turn.
     "Always finish your reply with a short sentence, such as the main takeaway, even if the page says it all. Don't describe or repeat the page.",
   ].join("\n");

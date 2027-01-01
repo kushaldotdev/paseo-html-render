@@ -157,7 +157,7 @@ describe.skipIf(!CHROME || !OPENSSL || process.platform !== "linux")("remote ima
       network: previewNetwork(sites),
     });
 
-  it("follows a redirect in the preview and saves where it led for the shown page", { timeout: 60_000 }, async () => {
+  it("follows a redirect in the preview and saves where it led for the shown page", async () => {
     const { deps, shown } = toolDeps(dir);
     const preview = await previewPage(previewInput.parse({ html: PAGE }), deps);
     expect(preview.consoleMessages).toEqual([{ level: "log", text: "40" }]);
@@ -192,7 +192,7 @@ describe.skipIf(!CHROME || !OPENSSL || process.platform !== "linux")("remote ima
   it.each([
     ["a page that names no site", true, `<script>new Image().src="https:/"+"/img.example.com/?d=1";fetch(["https:","","x.example.com"].join("/")).catch(()=>{})</script><a href="https://a.example.com">a</a>`],
     ["remote content off", false, PAGE],
-  ])("gives %s no network at all", { timeout: 60_000 }, async (_, allowRemote, html) => {
+  ])("gives %s no network at all", async (_, allowRemote, html) => {
     const { deps, shown } = toolDeps(dir, { allowRemote });
     await previewPage(previewInput.parse({ html }), deps);
     await renderPage("a", renderInput.parse({ title: "T", html }), deps);

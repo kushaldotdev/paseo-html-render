@@ -5,8 +5,15 @@
 import { IMAGE_CHUNK, MAX_GALLERY, MAX_IMAGE_SRC } from "../shared/image-transfer";
 import { ZOOM_SCRIPT } from "../shared/zoom-script";
 
+// Neither html nor body has a background, so the chat shows behind the page, and a page's own body
+// background covers the frame as it would a window. For that the root keeps the frame's colour
+// scheme, which Paseo sets to "normal": behind a frame whose root differs, Chrome paints an opaque
+// canvas, a dark box in the chat. The layer makes this beat any page's own rule, even an !important one, and
+// "only" beats a <meta name="color-scheme">. The theme's scheme starts at the body instead.
 const BASE_CSS = `
-html{box-sizing:border-box;padding:8px 0;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
+@layer phr{:root{color-scheme:only light!important}}
+:where(body){color-scheme:var(--phr-scheme)}
+html{box-sizing:border-box;padding:8px 0;color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}
 html::-webkit-scrollbar{display:none}
 body{margin:0}
 :where(a[href]){color:var(--link)}

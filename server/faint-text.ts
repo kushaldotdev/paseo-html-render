@@ -1,5 +1,5 @@
-// Finds text too faint to read in a loaded page: a colour on nearly the same colour, such as a
-// background variable used for text. Not an accessibility audit. Whatever cannot be judged from
+// Finds text that is hard to read in a loaded page: under 3:1 contrast, or 2:1 for large text, such
+// as a background colour or a button's fill used for text. Not an accessibility audit. Whatever cannot be judged from
 // styles and boxes (images, gradients, overlaps, SVG text, animations) is left alone.
 import { themeVariables } from "../shared/theme";
 import type { ViewerTheme } from "../shared/contract";
@@ -12,15 +12,20 @@ export interface FaintText {
   more: number;
   /** Whether any of them is coloured with one of the theme's background colours. */
   surfaceColor: boolean;
+  /** Whether any of them is coloured with --primary or --accent, which are fills. */
+  fillColor: boolean;
 }
 
-const MAX_RATIO = 2;
+// Small text needs more contrast than large.
+const MIN_LARGE_PX = 18;
+const SMALL_RATIO = 3;
+const LARGE_RATIO = 2;
 const MAX_ENTRIES = 5;
 const MAX_SNIPPET = 40;
 const MAX_ELEMENTS = 4000;
 const PAGE_BUDGET_MS = 1000;
 
-const CHECK = String.raw`(function(pageColor,surfaces){
+const CHECK = String.raw`(function(pageColor,surfaces,fills){
 "use strict";
 var end=performance.now()+${PAGE_BUDGET_MS};
 var canvas=document.createElement("canvas");canvas.width=canvas.height=1;
@@ -88,7 +93,8 @@ function judge(node,rects){
   }
   var behind=paint(layers,0,pageColor,null),front=paint(layers,0,pageColor,ink);
   var a=luminance(front),b=luminance(behind),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
-  return ratio<${MAX_RATIO}?{front:front,behind:behind,ratio:ratio,ink:ink}:null;
+  var limit=parseFloat(own.fontSize)>=${MIN_LARGE_PX}?${LARGE_RATIO}:${SMALL_RATIO};
+  return ratio<limit?{front:front,behind:behind,ratio:ratio,ink:ink}:null;
 }
 
 pageColor=color(pageColor)||[255,255,255,1];
@@ -144,6 +150,8 @@ if(found.length){
   });
 }
 var surfaceColor=found.some(function(item){return item.ink[3]===1&&surfaces.indexOf(hex(item.ink))>=0});
+fills=fills.map(color).filter(Boolean).map(hex);
+var fillColor=found.some(function(item){return item.ink[3]===1&&fills.indexOf(hex(item.ink))>=0});
 found.sort(function(a,b){return a.ratio-b.ratio});
 return {
   elements:found.slice(0,${MAX_ENTRIES}).map(function(item){
@@ -154,7 +162,8 @@ return {
     };
   }),
   more:Math.max(0,found.length-${MAX_ENTRIES}),
-  surfaceColor:surfaceColor
+  surfaceColor:surfaceColor,
+  fillColor:fillColor
 };
 })`;
 
@@ -162,9 +171,11 @@ const HEX = /^#[0-9a-f]{6}$/;
 
 /** What the check returned, if it is what it should be and found something. */
 function validate(value: unknown): FaintText | undefined {
-  const { elements, more, surfaceColor } = (value ?? {}) as Partial<FaintText>;
+  const { elements, more, surfaceColor, fillColor } = (value ?? {}) as Partial<FaintText>;
   if (!Array.isArray(elements) || elements.length === 0 || elements.length > MAX_ENTRIES) return undefined;
-  if (!Number.isInteger(more) || more! < 0 || typeof surfaceColor !== "boolean") return undefined;
+  if (!Number.isInteger(more) || more! < 0 || typeof surfaceColor !== "boolean" || typeof fillColor !== "boolean") {
+    return undefined;
+  }
   const good = elements.every(
     (item) =>
       typeof item?.text === "string" &&
@@ -173,14 +184,19 @@ function validate(value: unknown): FaintText | undefined {
       HEX.test(item.background) &&
       typeof item.ratio === "number" &&
       item.ratio >= 1 &&
-      item.ratio < MAX_RATIO,
+      item.ratio < SMALL_RATIO,
   );
-  return good ? { elements, more: more!, surfaceColor } : undefined;
+  return good ? { elements, more: more!, surfaceColor, fillColor } : undefined;
 }
 
 export async function findFaintText(send: Send, theme: ViewerTheme): Promise<FaintText | undefined> {
   const variables = themeVariables(theme);
   const surfaces = ["--muted", "--secondary", "--card", "--popover", "--border"].map((name) => variables[name]!);
-  const expression = `${CHECK}(${JSON.stringify(variables["--background"])},${JSON.stringify(surfaces)})`;
+  const fills = ["--primary", "--accent"]
+    .map((name) => variables[name]!)
+    // An accent that reads well on the page is its own link colour.
+    .filter((value) => value !== variables["--link"]);
+  const args = [variables["--background"], surfaces, fills].map((value) => JSON.stringify(value));
+  const expression = `${CHECK}(${args.join(",")})`;
   return validate(await evaluateAlone(send, expression));
 }
