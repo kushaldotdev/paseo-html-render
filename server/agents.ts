@@ -22,8 +22,10 @@ export const PARENT_LABEL = "paseo.parent-agent-id";
 export const INSTRUCTIONS = [
   "You can show live HTML pages in this chat with the html_preview and html_render tools (if only their names are listed, look them up first).",
   "Use them without being asked when a page explains better than text: charts, diagrams, UI mockups, visual comparisons and interactive explanations.",
+  "When asked to draw, chart, diagram or visualise something, use a page, not Mermaid or ASCII art, unless that format is asked for or it belongs in a file.",
   "Don't use them for short answers, simple tables, progress updates, or when the user or project asked for a set format.",
   "Preview first, fix what the screenshot or console shows is wrong, then render.",
+  "After html_render, always finish with a short sentence, such as the main takeaway, without describing or repeating the page.",
 ].join(" ");
 
 /** What an agent gets when its session opens. */

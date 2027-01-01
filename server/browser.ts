@@ -6,7 +6,9 @@ import { access, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { COLUMN_WIDTH } from "../shared/contract";
+import { COLUMN_WIDTH, type ViewerTheme } from "../shared/contract";
+import { DEFAULT_THEMES } from "../shared/theme";
+import { type FaintText, findFaintText } from "./faint-text";
 import { type Network, startPublicProxy } from "./public-proxy";
 
 export interface ConsoleMessage {
@@ -413,6 +415,7 @@ async function openPage(browser: Browser, width: number, appearance: "light" | "
       });
       return Buffer.from(String(data), "base64");
     },
+    faintText: (theme: ViewerTheme) => findFaintText(send, theme),
     messages: (): ConsoleMessage[] =>
       omitted === 0
         ? messages
@@ -536,6 +539,7 @@ export interface Capture {
   contentHeight: number;
   capturedHeight: number;
   consoleMessages: ConsoleMessage[];
+  unreadableText?: FaintText;
 }
 
 export function capturePage(input: {
@@ -543,6 +547,8 @@ export function capturePage(input: {
   html: string;
   width: number;
   appearance: "light" | "dark";
+  /** The theme the page was given, for its chat background. */
+  theme?: ViewerTheme;
   signal?: AbortSignal;
   network?: Network;
 }): Promise<Capture> {
@@ -551,7 +557,10 @@ export function capturePage(input: {
     const contentHeight = await page.load(input.html);
     const capturedHeight = Math.min(contentHeight, MAX_CAPTURE_HEIGHT);
     const png = await page.screenshot(capturedHeight);
-    return { png, contentHeight, capturedHeight, consoleMessages: page.messages() };
+    const consoleMessages = page.messages();
+    // After the screenshot, which it therefore cannot affect.
+    const unreadableText = await page.faintText(input.theme ?? DEFAULT_THEMES[input.appearance]);
+    return { png, contentHeight, capturedHeight, consoleMessages, unreadableText };
   };
   return withBrowser(input.executable, input.signal, run, input.network);
 }
@@ -561,12 +570,14 @@ export function measurePage(input: {
   executable: string;
   html: string;
   appearance: "light" | "dark";
+  theme?: ViewerTheme;
   signal?: AbortSignal;
   network?: Network;
-}): Promise<{ heights: Array<[number, number]>; errors: string[] }> {
+}): Promise<{ heights: Array<[number, number]>; errors: string[]; unreadableText?: FaintText }> {
   return withBrowser(input.executable, input.signal, async (browser) => {
     const heights: Array<[number, number]> = [];
     let errors: string[] = [];
+    let unreadableText: FaintText | undefined;
     const widths = [...MEASURE_WIDTHS];
     await Promise.all(
       Array.from({ length: 3 }, async () => {
@@ -575,10 +586,14 @@ export function measurePage(input: {
           heights.push([width, await page.load(input.html)]);
           const found = page.messages().filter(({ level }) => level === "error");
           if (found.length > errors.length) errors = found.map(({ text }) => text);
+          // Colours rarely depend on the width, so one is enough.
+          if (width === COLUMN_WIDTH) {
+            unreadableText = await page.faintText(input.theme ?? DEFAULT_THEMES[input.appearance]);
+          }
           await page.close();
         }
       }),
     );
-    return { heights: heights.sort(([a], [b]) => a - b), errors };
+    return { heights: heights.sort(([a], [b]) => a - b), errors, unreadableText };
   }, input.network);
 }

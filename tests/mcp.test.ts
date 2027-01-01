@@ -35,6 +35,7 @@ describe("protocol", () => {
     expect((await call("ping")).result).toEqual({});
     const { tools } = (await call("tools/list")).result;
     expect(tools.map((tool: any) => tool.name)).toEqual(["html_preview", "html_render"]);
+    expect(tools[0].description).toContain("pass any image block to image()");
     expect(tools[1].inputSchema).toMatchObject({ type: "object", required: ["title"] });
   });
 

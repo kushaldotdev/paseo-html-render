@@ -2,7 +2,7 @@ If you like how T3 Code shows HTML pages in the chat, this plugin brings that co
 
 What you get, as in T3 Code:
 
-- The agent previews its page, sees a screenshot and any errors, and can fix them first.
+- The agent previews its page, sees a screenshot and any errors, is told of text too faint to read, and can fix them first.
 - Live, interactive pages inline in the chat, fitted to their content and following your app theme.
 - Full screen with zoom, and previous and next for a page's images.
 - Select text to quote it in your message, or to ask about it in a side chat.
@@ -18,7 +18,9 @@ Inspired by T3 Code, with parts adapted from its MIT-licensed source. Not affili
 
 ## How it works
 
-Agents get two tools. `html_preview` renders a page in a headless browser on the host and returns the result to the agent; you can see the screenshot in the tool call's details. `html_render` shows the page in the chat. When the turn ends, the page sits below the reply. It follows your theme, fits its content, can be opened full screen, and lets you quote selected text into your next message, or ask about it in a side chat.
+Agents get two tools. `html_preview` renders a page in a headless browser on the host and returns the result to the agent. `html_render` shows the page in the chat. When the turn ends, the page sits below the reply. It follows your theme, fits its content, can be opened full screen, and lets you quote selected text into your next message, or ask about it in a side chat.
+
+While the agent works, its tool rows show in the chat, and with Claude and Codex the preview screenshot does too. With Paseo's Chat display set to **Collapse turns** (the default), they fold into one line when the agent finishes with a text reply; open that line to see them again. A plugin cannot hide them.
 
 ## Setup
 

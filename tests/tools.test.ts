@@ -30,7 +30,7 @@ describe("without a browser", () => {
     await expect(previewPage(preview({ html: "<p>" }), deps)).rejects.toThrow(
       /\/no\/such\/chrome.*set its path in the plugin's settings.*html_render still works/,
     );
-    expect(await renderPage("agent", render({ html: "<p>hi</p>" }), deps)).toMatch(/^Shown to the user/);
+    expect(await renderPage("agent", render({ html: "<p>hi</p>" }), deps)).toMatch(/^Shown to the user.*finish your reply with a short sentence/s);
     expect(shown[0]).toMatchObject({ agentId: "agent", item: { title: "T", height: 320, heights: [] } });
     expect((await deps.store.load(shown[0]!.item.pageId)).html).toBe("<p>hi</p>");
   });
@@ -102,13 +102,13 @@ describe("a page that cannot be checked", () => {
   it.skipIf(!CHROME)("is shown, and the agent is told why and to preview it", { timeout: 90_000 }, async () => {
     const { deps, shown } = toolDeps(dir);
     const text = await renderPage("a", render({ html: "<script>for(;;);</script>" }), deps);
-    expect(text).toMatch(/could not be measured or checked.*did not finish within 25 seconds.*endless loop.*Run html_preview/s);
+    expect(text).toMatch(/could not be measured or checked.*did not finish within 25 seconds.*endless loop.*Run html_preview.*finish your reply with a short sentence/s);
     expect(shown[0]!.item.heights).toEqual([]);
   });
 
   it("says so when there is no browser", async () => {
     const { deps } = toolDeps(dir, { chromePath: "/no/such/chrome" });
     const text = await renderPage("a", render({ html: "<p>" }), deps);
-    expect(text).toMatch(/could not be measured or checked.*not an executable file.*tell the user the page was not checked/s);
+    expect(text).toMatch(/could not be measured or checked.*not an executable file.*tell the user the page was not checked.*finish your reply with a short sentence/s);
   });
 });

@@ -31,7 +31,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 
 ## How it works
 
-1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, though you can see the screenshot in the tool call's details.
+1. **Preview.** The agent writes a page and calls `html_preview`. It gets back a screenshot, the content height and the console output, and is told of any text too faint to read, such as a background colour used for text. `html_render` checks for that too. If the host's network changes while the page loads, as when a container starts, the page is loaded again, up to twice. The page is not shown in the chat yet, but the tool rows are, and with Claude and Codex the screenshot is too, while the agent works. With Paseo's Chat display set to **Collapse turns** (the default), they fold into one line when the agent finishes with a text reply; open that line to see them again. A plugin cannot hide them.
 2. **Fix.** The agent corrects what looks wrong or logs errors.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
@@ -67,6 +67,7 @@ Known limits:
 - A page that resizes itself in its own `resize` handler behaves unpredictably.
 - Chrome can run a shown page before it has a layout, so every width reads 0. Such a page gets one `resize` once it has loaded and has a width. A script that sizes a drawing from a width only once, with no `resize` listener or `ResizeObserver`, can still come up empty.
 - Viewport units set from a script are not rejected.
+- The check for faint text is not an accessibility audit: it flags only contrast under 2:1, and leaves out SVG text, text over images, gradients or other elements, and text that is animating.
 - Local image paths without quotes, as in `<img src=/path.png>`, are not copied into the page. Unquoted `url(...)` in CSS is.
 
 ## Side chat
@@ -103,7 +104,7 @@ Changes to who gets the tools apply when an agent's session next opens. If previ
 | Ready-made components and reply buttons | Yes | No |
 | HTML on phones | `app` blocks do not run in the mobile app, which asks you to open them on desktop | Built to run there; not yet tried on a phone |
 | Network access for HTML | None, so an `app` block cannot load or send anything that way | HTTPS sites the page names; can be turned off |
-| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 484 characters (estimate: 120 tokens), plus two tool definitions of about 2,300 (estimate: 580 tokens) |
+| Added to each agent's prompt by default | The component reference, about 18,200 characters (estimate: 4,600 tokens), plus a tool description of about 600 | 763 characters (estimate: 190 tokens), plus two tool definitions of about 2,800 (estimate: 710 tokens) |
 | Instructions about plain Markdown | Use a `ui` block instead of a Markdown table, and Steps instead of a numbered list when explaining how something works | Do not use a page for short answers or simple tables |
 | Agent sees a picture before showing | No; its optional check returns text errors | Yes, with `html_preview`, when Chrome is available |
 
