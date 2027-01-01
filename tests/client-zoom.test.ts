@@ -70,6 +70,7 @@ vi.mock("../client/web", () => ({
 
 const { HtmlPage } = await import("../client/page");
 const { PageFrame } = await import("../client/frame");
+const { FullScreenButton } = await import("../client/full-screen-button");
 
 /** The first element, in any prop, that matches. */
 function find(node: any, match: (element: any) => boolean): any {
@@ -100,8 +101,16 @@ describe("the full-screen view's zoom and desktop view", () => {
     let tree = render(props);
     tree.props.onLayout({ nativeEvent: { layout: { width: 390 } } });
     tree = render(props);
-    find(tree, (element) => element.props.accessibilityLabel === "Open T full screen").props.onPress();
+    // The button is under the page in the chat.
+    const inline = hooks.component(PageFrame as (props: any) => any);
+    const under = find(inline(find(tree, (element) => element.type === PageFrame).props), (element) => element.type === FullScreenButton);
+    find(FullScreenButton(under.props), (element) => element.props.accessibilityLabel === "Open full screen").props.onPress();
     tree = render(props);
+    // Full screen keeps clear of Android's navigation bar. The modal is an element of its own, so it
+    // is drawn to see inside.
+    const modal = find(tree, (element) => element.props.onClose && element.props.actions);
+    const area = find(modal.type(modal.props), (element) => element.type === "SafeAreaView");
+    expect(area.props.style.paddingBottom).toBe(48);
 
     // PageFrame, drawn with whatever the item gives it at each step.
     const frame = hooks.component(PageFrame as (props: any) => any);
@@ -130,5 +139,39 @@ describe("the full-screen view's zoom and desktop view", () => {
     find(tree, button("^Desktop view, on$")).props.onPress();
     update();
     expect(sent.splice(0)).toEqual([{ phr: "zoom", level: 1, min: 0.5 }]);
+  });
+});
+
+/** Every element that matches, in any prop. */
+function all(node: any, match: (element: any) => boolean): any[] {
+  if (Array.isArray(node)) return node.flatMap((child) => all(child, match));
+  if (!node || typeof node !== "object" || !node.props) return [];
+  return [...(match(node) ? [node] : []), ...all(Object.values(node.props), match)];
+}
+
+describe("the full screen button", () => {
+  it("is the only one, under the page, and says when the page is cut", () => {
+    const props = {
+      item: { data: { pageId: "p", title: "T", height: 100, heights: [] } },
+      agentId: "a",
+      theme: DEFAULT_THEMES.light,
+      layout: { compact: true },
+    };
+    const render = hooks.component(HtmlPage as (props: any) => any);
+    render(props).props.onLayout({ nativeEvent: { layout: { width: 390 } } });
+    const item = render(props);
+    const pressable = (element: any) => element.type === "Pressable" || element.type === FullScreenButton;
+    // Nothing in the title row.
+    expect(all(item, pressable)).toEqual([]);
+
+    const frame = hooks.component(PageFrame as (props: any) => any);
+    const given = find(item, (element) => element.type === PageFrame).props;
+    const buttons = () => all(frame(given), (element) => element.type === FullScreenButton);
+    // Before the page has reported a height, short as it is.
+    expect(buttons().map(({ props }) => props.label)).toEqual([undefined]);
+    const htmlFrame = find(frame(given), (element) => element.type === "HtmlFrame");
+    // Android cuts the frame at 2000 px.
+    htmlFrame.props.onContentHeight({ height: 3000 });
+    expect(buttons().map(({ props }) => props.label)).toEqual(["Full screen to see the rest"]);
   });
 });

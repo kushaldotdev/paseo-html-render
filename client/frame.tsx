@@ -19,6 +19,7 @@ import {
   desktopScale,
   placeNear,
 } from "./frame-logic";
+import { compactHeight, FullScreenButton } from "./full-screen-button";
 import { quote, readPageMessage } from "./messages";
 import { holdScrollPosition, onArrowKeys, takeFramePress } from "./web";
 
@@ -217,42 +218,19 @@ const pressGate = createPressGate();
 const FADE_STEPS = 8;
 const FADE_STEP = 6;
 
-/** Under a page cut short: the page fades into the chat, and a button opens all of it. */
-function SeeRest({ theme, styles, onPress }: { theme: PluginTheme; styles: Styles; onPress(): void }) {
+/**
+ * Lets a page cut short fade into the chat, above what follows it. Plugins get no gradient, so thin
+ * see-through strips stand in. Touches pass through.
+ */
+function Fade({ color }: { color: string }) {
   return (
-    <View>
-      {/* Plugins get no gradient, so thin see-through strips stand in. Touches pass through. */}
-      <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: "100%" }}>
-        {Array.from({ length: FADE_STEPS }, (_, step) => (
-          <View
-            key={step}
-            style={{
-              height: FADE_STEP,
-              backgroundColor: theme.colors.surface0,
-              opacity: (step + 1) / FADE_STEPS,
-            }}
-          />
-        ))}
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onPress}
-        style={[
-          styles.row,
-          {
-            justifyContent: "center",
-            minHeight: 48,
-            paddingHorizontal: 12,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface1,
-          },
-        ]}
-      >
-        <Icon name="Maximize2" size={16} color={theme.colors.foreground} />
-        <Text style={styles.text}>Open full screen to see the rest</Text>
-      </Pressable>
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: "100%" }}>
+      {Array.from({ length: FADE_STEPS }, (_, step) => (
+        <View
+          key={step}
+          style={{ height: FADE_STEP, backgroundColor: color, opacity: (step + 1) / FADE_STEPS }}
+        />
+      ))}
     </View>
   );
 }
@@ -272,6 +250,7 @@ export function PageFrame({
   onQuoted,
   onAsk,
   onExpand,
+  compact = false,
   onHeight,
 }: {
   pageId: string;
@@ -297,6 +276,8 @@ export function PageFrame({
   onAsk?(selection: { text: string; truncated?: boolean }): void;
   /** Opens the page full screen. */
   onExpand?(): void;
+  /** On a phone, where buttons are taller. */
+  compact?: boolean;
   onHeight?(height: number): void;
 }) {
   const frame = useRef<HtmlFrameHandle>(null);
@@ -475,8 +456,18 @@ export function PageFrame({
           />
         </View>
       </View>
-      {/* Android may not scroll a page inside the chat. */}
-      {cut && onExpand ? <SeeRest theme={theme} styles={styles} onPress={onExpand} /> : null}
+      {onExpand ? (
+        <View style={{ paddingTop: 8, alignItems: "flex-end" }}>
+          {/* Android may not scroll a page inside the chat. */}
+          {cut ? <Fade color={theme.colors.surface0} /> : null}
+          <FullScreenButton
+            theme={theme}
+            label={cut ? "Full screen to see the rest" : undefined}
+            height={compactHeight(compact)}
+            onPress={onExpand}
+          />
+        </View>
+      ) : null}
       {selection ? (
         <QuoteButton
           agentId={agentId}

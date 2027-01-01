@@ -35,7 +35,7 @@ Installing makes open agents reopen before their next prompt, so that they get t
 2. **Fix.** The agent corrects what looks wrong or logs errors. The preview also points out a page that draws its own background or side padding around everything, so that it can sit on the chat like the reply text instead.
 3. **Render.** The agent calls `html_render`, and the page appears in the chat. When the turn ends, it moves below the reply so that Paseo does not fold it away.
 
-A shown page is as wide as the chat, including a wider **Content width** set in Paseo's appearance settings, follows your theme, fits its height to its content and can be opened full screen. The chat shows behind it: a page needs no background of its own, and one that sets a background on `html` or `body` keeps it.
+A shown page is as wide as the chat, including a wider **Content width** set in Paseo's appearance settings, follows your theme, fits its height to its content and can be opened full screen with the **Full screen** button under it, on the right. The chat shows behind it: a page needs no background of its own, and one that sets a background on `html` or `body` keeps it.
 
 In full screen, zooming in magnifies the page, as with a photo: its layout stays as it is and you pan in both directions. Pinch with a touchpad or two fingers (up to 400%), or use the buttons (up to 200%); pressing the percentage goes back to 100%. Below 100% the page gets wider and holds more. On a phone, a **Desktop view** button lays the page out 1280 px wide, as on a laptop, and shrinks it to fit; there 100% is the fitted width, and zooming goes to 400%. The image viewer zooms by pinching too. A pinch over a page in the chat does not zoom the page. A part of a page that handles the wheel or touches itself, such as a map, keeps them.
 
@@ -43,7 +43,7 @@ In full screen, zooming in magnifies the page, as with a photo: its layout stays
 - A link asks before it opens, and so does `window.open` with a web address. A prompt stays as it is until you answer it. Once a page has asked, whether about a link or an image, only a new press in it brings a question up again, and two quick **Cancel**s quiet it for a few seconds. The preview opens nothing.
 - A form's submit handlers run for button presses, Enter and `requestSubmit()`, with the browser's validation. A `method="dialog"` form closes its dialog. Nothing is sent.
 - Pressing an image opens it on its own. With several images on the page, buttons (and the arrow keys on web) go to the previous and next one. Images inside links and buttons are left out, and at most 100 are stepped through. If the plugin cannot tell that you pressed it, it asks first. If it cannot open the image, such as one at a `blob:` address, it says so.
-- In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, the page then fades out above an **Open full screen to see the rest** button.
+- In the phone apps, a page taller than 2000 px scrolls inside its frame. On Android, the page then fades out above that button, which reads **Full screen to see the rest**.
 
 The tools reach agents through a small MCP server that the plugin runs on the host. Providers without MCP, such as Pi, get them as plain Paseo tools, with the screenshots saved as PNG files for the agent to open.
 
@@ -173,7 +173,7 @@ Tested on Linux with Paseo 0.23.0, in the web app in Chrome, in a wide window an
 
 On a real Android phone, the owner has confirmed that in the Paseo app pages display, their margins are right, and full screen, pinch zoom and **Desktop view** work.
 
-Not tested: pinch zoom on a real touchpad (only in Chrome, with simulated input), Safari, any iOS device, the **Open full screen to see the rest** button, the see-through page background of 0.2.3 on a phone, the desktop app, macOS, Windows and OpenCode.
+Not tested: pinch zoom on a real touchpad (only in Chrome, with simulated input), Safari, any iOS device, the see-through page background of 0.2.3 on a phone, the **Full screen** button of 0.2.5 and the cut page's fade in the app, the desktop app, macOS, Windows and OpenCode.
 
 ## Development
 

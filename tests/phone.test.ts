@@ -74,7 +74,7 @@ describe.skipIf(!CHROME)("the phone check (needs Chrome or Chromium)", () => {
     const found = await problems(
       `<div style="height:2500px"></div><script>if(innerWidth<400)console.error("narrow "+(innerWidth>340?"phone":""))</script>`,
     );
-    expect(found![0]).toMatch(/^2516 px tall on a phone.*first 2000 px.*"open full screen"/);
+    expect(found![0]).toMatch(/^2516 px tall on a phone.*first 2000 px.*"full screen"/);
     expect(found![1]).toBe("Errors only at 360 px: narrow phone");
   });
 

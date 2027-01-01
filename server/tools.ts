@@ -158,7 +158,7 @@ function phoneSummary({ phone, consoleMessages }: PreviewResult) {
   const problems = [...phone.problems];
   if (contentHeight > MAX_HEIGHT) {
     problems.push(
-      `${contentHeight} px tall on a phone: the Android chat shows the first ${MAX_HEIGHT} px, then an "open full screen" button. Put what matters first, or make it shorter.`,
+      `${contentHeight} px tall on a phone: the Android chat shows the first ${MAX_HEIGHT} px, then a "full screen" button. Put what matters first, or make it shorter.`,
     );
   }
   const seen = new Set(consoleMessages.map(({ text }) => text));

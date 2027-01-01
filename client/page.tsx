@@ -118,6 +118,7 @@ function FullScreen({
   onClose,
   actions,
   tight = false,
+  compact,
   children,
 }: {
   title: string;
@@ -127,6 +128,8 @@ function FullScreen({
   actions?: ReactNode;
   /** Leaves less room between the header's controls, for a narrow screen with many. */
   tight?: boolean;
+  /** On a phone. */
+  compact: boolean;
   children: ReactNode;
 }) {
   return (
@@ -137,6 +140,9 @@ function FullScreen({
           backgroundColor: theme.colors.surface0,
           // SafeAreaView does nothing on Android, which draws edge to edge.
           paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
+          // Nor does it keep clear of Android's navigation bar, whose height is not told. 48 clears
+          // both the gesture pill and three buttons.
+          paddingBottom: Platform.OS === "android" ? 48 : compact ? 16 : 0,
         }}
       >
         <View
@@ -206,6 +212,7 @@ export function HtmlPage(props: PluginTimelineItemProps<PageItem>) {
       <FullScreen
         title={image.name || "Image"}
         theme={theme}
+        compact={layout.compact}
         onClose={() => setImage(undefined)}
         actions={gallery ? <GalleryControls gallery={gallery} theme={theme} onStep={step} /> : null}
       >
@@ -243,6 +250,7 @@ export function HtmlPage(props: PluginTimelineItemProps<PageItem>) {
         onImage={showImage}
         onAsk={sideChat.ask}
         onExpand={expand}
+        compact={layout.compact}
         onHeight={(measured) => rememberHeight(pageId, width, measured)}
       />
     );
@@ -274,29 +282,16 @@ export function HtmlPage(props: PluginTimelineItemProps<PageItem>) {
         if (next > 0) setWidth(next);
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text numberOfLines={1} style={{ ...muted, flex: 1 }}>
-          {title}
-        </Text>
-        {page.data ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${title} full screen`}
-            hitSlop={8}
-            onPress={expand}
-            // hitSlop does nothing on the web, so a phone browser needs the size itself.
-            style={{ padding: layout.compact ? 13 : 6 }}
-          >
-            <Icon name="Maximize2" size={14} color={theme.colors.foregroundMuted} />
-          </Pressable>
-        ) : null}
-      </View>
+      <Text numberOfLines={1} style={{ ...muted, marginBottom: 4 }}>
+        {title}
+      </Text>
       {body}
       {/* iOS cannot show two sibling modals, so the image viewer goes inside the open one. */}
       {expanded && page.data ? (
         <FullScreen
           title={title}
           theme={theme}
+          compact={layout.compact}
           onClose={collapse}
           tight={offerDesktop}
           actions={
